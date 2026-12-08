@@ -40,325 +40,290 @@ document.addEventListener("keydown", event => {
   }
 });
 
-// Role and subject controls change only what is visible in the presentation.
-const roleControl = document.querySelector("#registration-role");
-const teacherPicker = document.querySelector("#teacher-subjects");
-const studentPicker = document.querySelector("#student-subjects");
-const previewLink = document.querySelector("#preview-choice");
-
-function displayRole(role) {
-  roleControl.value = role;
-  const isTeacher = role === "Teacher";
-  teacherPicker.hidden = !isTeacher;
-  studentPicker.hidden = isTeacher;
-  previewLink.href = isTeacher ? "#teacher" : "#student";
-  previewLink.textContent = isTeacher ? "Preview my teacher workspace →" : "Preview my student workspace →";
-  document.querySelector("#course-status").textContent = "";
+const content = document.querySelector("#content");
+const status = document.querySelector("#status");
+const nav = document.querySelector("#workspace-nav");
+let token = sessionStorage.getItem("arc-token") || "";
+let user, course, topic, question;
+let attempt = sessionStorage.getItem("arc-attempt") || null;
+function clearAttempt() {
+  attempt = null; question = null;
+  sessionStorage.removeItem("arc-attempt");
+  nav.querySelector('a[href="#quiz"]')?.remove();
 }
-roleControl.addEventListener("change", () => displayRole(roleControl.value));
-
-function updateSubjects(role) {
-  const selected = document.querySelectorAll('input[name="' + role + '-subject"]:checked');
-  const names = Array.from(selected, box => box.value);
-  document.querySelector("#" + role + "-summary").textContent =
-    names.length ? names.join(" · ") : "Choose your subjects in the registration preview.";
+function clearSession() {
+  token = ""; user = null; course = null; topic = null;
+  clearAttempt(); sessionStorage.removeItem("arc-token");
 }
-function updateAllSubjects() {
-  updateSubjects("teacher");
-  updateSubjects("student");
+let revision = 0;
+const el = (tag, text, className) => {
+  const node = document.createElement(tag);
+  if (text != null) node.textContent = text;
+  if (className) node.className = className;
+  return node;
+};
+function button(label, run, parent = content) {
+  const b = el("button", label, "btn");
+  b.type = "button";
+  b.onclick = async () => {
+    b.disabled = true;
+    status.textContent = "";
+    try { await run(); } catch (error) { status.textContent = error.message; }
+    finally { b.disabled = false; }
+  };
+  parent.append(b);
+  return b;
 }
-for (const picker of [teacherPicker, studentPicker]) {
-  picker.addEventListener("change", updateAllSubjects);
+async function api(path, data, raw) {
+  if (location.protocol === "file:") throw Error("Open Arc through the Java server to connect to your account.");
+  const params = new URLSearchParams(data || {});
+  if (token) params.set("token", token);
+  const post = data !== undefined;
+  const [endpoint, query] = path.split("?");
+  for (const [key, value] of new URLSearchParams(query)) params.set(key, value);
+  let url = "/api/" + endpoint;
+  const options = {method: post ? "POST" : "GET"};
+  if (raw !== undefined || !post) {
+    url += "?" + params;
+    if (raw !== undefined) options.body = raw;
+  } else options.body = params;
+  let response;
+  try { response = await fetch(url, options); }
+  catch { throw Error("Could not reach Arc. Check your connection and try again."); }
+  let result;
+  try { result = await response.json(); }
+  catch { throw Error("The server returned an unexpected response. Check that the Java API is running."); }
+  if (response.status === 401) {
+    clearSession();
+    location.hash = "login";
+  }
+  if (!response.ok) {
+    const error = Error(result.error || "Request failed (" + response.status + ").");
+    error.status = response.status; throw error;
+  }
+  return result;
 }
-
-function showCourseOption(picker, role, name, selectIt) {
-  const existing = Array.from(picker.querySelectorAll("input[type=checkbox]"))
-    .find(box => box.value.toLowerCase() === name.toLowerCase());
-  if (existing) {
-    if (selectIt) existing.checked = true;
+function field(form, label, name, type = "text", options) {
+  const wrap = el("label", label);
+  const input = el(options ? "select" : type === "textarea" ? "textarea" : "input");
+  input.name = name;
+  if (input.tagName === "INPUT") input.type = type;
+  if (options) for (const [value, text] of options) {
+    const option = el("option", text); option.value = value; input.append(option);
+  }
+  input.required = true;
+  wrap.append(input); form.append(wrap);
+  return input;
+}
+function form(title, setup, label, submit) {
+  const f = el("form", null, "panel");
+  f.append(el("h2", title));
+  setup(f);
+  const b = el("button", label, "btn"); b.type = "submit"; f.append(b);
+  f.onsubmit = async event => {
+    event.preventDefault(); if (b.disabled) return;
+    b.disabled = true; status.textContent = "";
+    try { await submit(Object.fromEntries(new FormData(f)), f); }
+    catch (error) { status.textContent = error.message; }
+    finally { b.disabled = false; }
+  };
+  content.append(f); return f;
+}
+function go(page) { location.hash = page; }
+function panel(title, text) {
+  const p = el("article", null, "panel");
+  p.append(el("h2", title));
+  if (text) p.append(el("p", text));
+  content.append(p); return p;
+}
+function showResult(result) {
+  const p = panel("Quiz result", result.percent + "%" + (result.grade ? " · Grade " + result.grade : ""));
+  if(result.readinessPercent != null) p.append(el("p","Readiness "+result.readinessPercent+"%"));
+  if(result.feedback) p.append(el("p",result.feedback));
+  p.append(el("p", result.correct + " correct from " + result.answered + " answered"));
+  p.append(el("p", result.earned + " / " + result.possible + " points"));
+}
+function table(rows) {
+  if (!rows.length) { content.append(el("p","No results yet.")); return; }
+  const wrap = el("div",null,"table-wrap"), t = el("table"), head = el("tr");
+  const keys = Object.keys(rows[0]);
+  for (const key of keys) head.append(el("th",key));
+  t.append(head);
+  for (const row of rows) {
+    const tr = el("tr");
+    for (const key of keys) tr.append(el("td",typeof row[key] === "object" ? JSON.stringify(row[key]) : row[key]));
+    t.append(tr);
+  }
+  wrap.append(t); content.append(wrap);
+}
+async function render() {
+  const version = ++revision;
+  const page = location.hash.slice(1) || "home";
+  document.querySelectorAll(".screen").forEach(s => s.style.display = "none");
+  if (page === "home") { document.querySelector("#home").style.display = "block"; return; }
+  document.querySelector("#workspace").style.display = "block";
+  content.replaceChildren(); nav.replaceChildren(); status.textContent = "";
+  const title = el("h1", page.replaceAll("-", " "));
+  content.append(title); title.tabIndex = -1; title.focus();
+  document.title = title.textContent + " · Arc Learning";
+  const link = (label, target) => { const a = el("a",label,"btn alt"); a.href="#"+target; nav.append(a); };
+  link("Home","home");
+  if (page === "about") { panel("About Arc","Study your course material, practise quizzes, review flashcards, and plan your revision."); return; }
+  if (["login","register","verify"].includes(page)) {
+    const signup = page !== "login";
+    title.textContent = signup ? "Create a personal account" : "Sign in";
+    form(signup ? "Start learning" : "Welcome back", f => {
+      if (signup) field(f,"Name","name");
+      field(f,"Email","email","email").autocomplete="email";
+      field(f,"Password","password","password").autocomplete=signup?"new-password":"current-password";
+      if (signup) field(f,"Confirm password","confirm","password").autocomplete="new-password";
+    }, signup ? "Create account" : "Sign in", async data => {
+      if (signup) {
+        if (data.password !== data.confirm) throw Error("Passwords must match.");
+        delete data.confirm; await api("register",data); go("login");
+        return;
+      }
+      const identity = await api("login",data);
+      clearSession(); token=identity.token; user=identity; sessionStorage.setItem("arc-token",token);
+      go("courses");
+    });
+    link(signup ? "Sign in" : "Create personal account",signup ? "login" : "register");
+    if (signup) content.append(el("p","Organisation accounts are provided by your organisation."));
     return;
   }
-  const box = document.createElement("input");
-  box.type = "checkbox";
-  box.name = role + "-subject";
-  box.value = name;
-  box.checked = selectIt;
-  const label = document.createElement("label");
-  label.className = "course-option";
-  label.append(box, " " + name);
-  const options = picker.querySelectorAll(".course-option");
-  options[options.length - 1].after(label);
-}
-
-function addCourse() {
-  const field = document.querySelector("#course-name");
-  const name = field.value.trim();
-  if (!name) { field.focus(); return; }
-  showCourseOption(teacherPicker, "teacher", name, true);
-  showCourseOption(studentPicker, "student", name, false);
-  document.querySelector("#course-status").textContent = name + " is available in this preview.";
-  field.value = "";
-  updateAllSubjects();
-}
-document.querySelector("#add-course").addEventListener("click", addCourse);
-document.querySelector("#course-name").addEventListener("keydown", event => {
-  if (event.key === "Enter") { event.preventDefault(); addCourse(); }
-});
-for (const link of document.querySelectorAll("[data-study]")) {
-  link.addEventListener("click", () => {
-    displayRole("Student");
-    showCourseOption(studentPicker, "student", link.dataset.study, true);
-    updateSubjects("student");
-  });
-}
-for (const link of document.querySelectorAll("[data-edit-role]")) {
-  link.addEventListener("click", () => displayRole(link.dataset.editRole === "teacher" ? "Teacher" : "Student"));
-}
-
-// Example material for the offline presentation.
-const studyLessons = {
-  binary: {
-    summary: "Each binary column represents a power of two. A column total of two produces a 0 and carries 1 into the next column.",
-    example: "11 + 1 = 100. Add the rightmost digits first. Both columns produce a carry.",
-    cards: [["What is 1 + 1 in binary?", "10. Write 0 and carry 1."], ["What is the place value of the third digit from the right?", "Four, which is 2 squared."]],
-    practice: ["Calculate 101 + 11 in binary.", "Align 101 above 011. Begin with the rightmost digit.", "101 + 011 = 1000. The decimal check is 5 + 3 = 8."]
-  },
-  java: {
-    summary: "A for loop has an initial value, a condition and an update. Java checks the condition before each iteration.",
-    example: "for (int i = 0; i < 3; i++) prints 0, 1, 2 when its body calls System.out.println(i).",
-    cards: [["When is the loop condition checked?", "Before each iteration."], ["What does i++ do?", "It adds one to i after the body in this loop."]],
-    practice: ["Which values does i take in for (int i = 2; i <= 6; i += 2)?", "Start at 2. Include 6 because the condition uses <=.", "The loop body sees 2, 4 and 6. At 8 the condition fails."]
-  },
-  logic: {
-    summary: "A conjunction p ∧ q is true only when both statements are true. De Morgan’s law gives its negation as ¬p ∨ ¬q.",
-    example: "If p is true and q is false, p ∧ q is false. Its negation is true.",
-    cards: [["When is p ∧ q true?", "When both p and q are true."], ["What is the negation of p ∧ q?", "¬p ∨ ¬q."]],
-    practice: ["Negate ‘Sara studies Java and Python.’", "Negate each statement and change the conjunction to a disjunction.", "Sara does not study Java or Sara does not study Python (or both)."]
+  if (!token) { go("login"); return; }
+  if (!user) user = await api("me");
+  if (version !== revision) return;
+  link("Courses","courses"); if(user.accountType !== "TEACHER_ORG") link("Progress","results");
+  if(attempt) link("Resume quiz","quiz");
+  button("Sign out",async()=>{
+    try { await api("logout",{}); }
+    finally {clearSession();go("login");}
+  },nav);
+  if (course) {link("Topics","topics");link("Quizzes","quizzes");if(user.accountType !== "TEACHER_ORG"){link("Revision planner","prediction");link("AI Tutor","chat");}}
+  if (topic) {link("Documents","materials");link("Flashcards","cards");}
+  async function get(path, params) {
+    const data = await api(path + (params ? "?" + new URLSearchParams(params) : ""));
+    return version === revision ? data : null;
   }
-};
-const byId = id => document.getElementById(id);
-const tutor = byId("tutor-dialog");
-const lessonMenu = byId("tutor-lesson");
-const lesson = () => studyLessons[lessonMenu.value];
-let cardIndex = 0;
-function appendMessage(author, text) {
-  const message = document.createElement("div");
-  message.className = author === "You" ? "message mine" : "message";
-  const label = document.createElement("strong");
-  label.textContent = author;
-  message.append(label, document.createTextNode(text));
-  byId("messages").append(message);
-  byId("tutor-content").scrollTop = byId("tutor-content").scrollHeight;
-}
-function renderCard() {
-  const cards = lesson().cards;
-  byId("card-position").textContent = "Card " + (cardIndex + 1) + " of " + cards.length;
-  byId("card-front").textContent = cards[cardIndex][0];
-  byId("card-reverse").textContent = cards[cardIndex][1];
-  byId("card-reverse").hidden = true;
-  byId("flip-card").textContent = "Reveal answer";
-}
-function resetLesson() {
-  byId("messages").replaceChildren();
-  byId("question").value = "";
-  cardIndex = 0;
-  renderCard();
-  const [prompt, hint, solution] = lesson().practice;
-  byId("practice-title").textContent = prompt;
-  byId("practice-hint").textContent = hint;
-  byId("practice-work").textContent = solution;
-  byId("practice-hint").hidden = byId("practice-work").hidden = true;
-  byId("hint").textContent = "Show hint";
-  byId("solution").textContent = "Show solution";
-}
-function replyTo(question) {
-  if (!question.trim()) return;
-  appendMessage("You", question.trim());
-  const current = lesson();
-  let reply = "This offline example supports a lesson explanation or a worked example. Choose either prompt below.";
-  if (/example|demonstrate/i.test(question)) reply = current.example;
-  else if (/explain|lesson|summary|summarise|summarize/i.test(question)) reply = current.summary;
-  appendMessage("Arc Tutor · preview", reply);
-  byId("question").value = "";
-}
-byId("arc-chatbot").addEventListener("click", () => {
-  tutor.showModal();
-  byId("close-tutor").focus();
-});
-byId("close-tutor").addEventListener("click", () => tutor.close());
-tutor.addEventListener("close", () => byId("arc-chatbot").focus());
-lessonMenu.addEventListener("change", resetLesson);
-byId("question-form").addEventListener("submit", event => {
-  event.preventDefault();
-  replyTo(byId("question").value);
-});
-for (const button of document.querySelectorAll("[data-prompt]")) {
-  button.onclick = () => replyTo(button.dataset.prompt);
-}
-for (const button of document.querySelectorAll("[data-tool]")) {
-  button.onclick = () => {
-    for (const choice of document.querySelectorAll("[data-tool]")) {
-      const active = choice === button;
-      choice.setAttribute("aria-pressed", active);
-      byId("tool-" + choice.dataset.tool).hidden = !active;
+  if (["courses","teacher","student"].includes(page)) {
+    title.textContent = user.name + "’s workspace";
+    if(user.canCreateCourse) form("Create course",f=>field(f,"Course name","name"),"Create",async d=>{await api("courses/create",d);await render();});
+    const rows=await get("courses");
+    if(!rows)return;
+    if(!rows.length)panel("Your courses","No courses available yet.");
+    for(const c of rows)button(c.name,()=>{course=c;topic=null;go("topics");},panel(c.name));
+    return;
+  }
+  if (page==="results") {
+    if(attempt) button("Latest attempt",async()=>showResult(await get("attempt/result",{attemptId:attempt})));
+    const rows=await get("progress"); if(rows)table(rows); return;
+  }
+  if(page==="quiz" && attempt){await nextQuestion();return;}
+  if(!course){go("courses");return;}
+  content.append(el("p",course.name,"kicker"));
+  if(page==="topics"){
+    if(course.canEdit)form("New topic",f=>field(f,"Topic name","name"),"Create",async d=>{await api("topics/create",{...d,courseId:course.id});await render();});
+    const rows=await get("topics",{courseId:course.id});if(!rows)return;
+    if(!rows.length)panel("Topics","No topics yet.");
+    for(const t of rows)button("Open topic",()=>{topic=t;go("materials");},panel(t.name));
+  } else if(["quizzes","editor","quiz","class-results"].includes(page)){
+    if(page==="quiz" && attempt){await nextQuestion();return;}
+    if(topic)form("Create quiz",f=>{
+      field(f,"Title","title");
+      field(f,"Mode","mode","text",["EASY","MEDIUM","HARD","DYNAMIC"].map(x=>[x,x]));
+      const length=field(f,"Questions","length","number");length.min=1;length.max=25;length.value=5;
+    },"Create",async d=>{await api("quizzes/create",{...d,topicId:topic.id});await render();});
+    else content.append(el("p","Open a topic to create a quiz."));
+    const rows=await get("quizzes",{courseId:course.id});if(!rows)return;
+    if(!rows.length)panel("Quizzes","No quizzes available.");
+    for(const q of rows){
+      const p=panel(q.title,q.mode+" · "+q.length+" questions · "+q.scope+" · "+(q.published?"Published":"Draft"));
+      if(user.accountType==="TEACHER_ORG"){
+        if(!q.published && q.scope==="ORG_SHARED")button("Publish",async()=>{await api("quizzes/publish",{quizId:q.id});await render();},p);
+        button("Class results",async()=>{const r=await get("teacher/results",{quizId:q.id});if(r)table(r);const w=await get("teacher/weakTopics",{quizId:q.id});if(w){panel("Topics to review");table(w);}},p);
+      }else button("Start quiz",async()=>{const a=await api("attempt/start",{quizId:q.id});attempt=a.attemptId;sessionStorage.setItem("arc-attempt",attempt);question=null;go("quiz");if(page==="quiz")await render();},p);
     }
-    byId("composer").hidden = button.dataset.tool !== "chat";
-  };
-}
-byId("clear-chat").onclick = () => {
-  byId("messages").replaceChildren();
-  byId("question").value = "";
-  byId("question").focus();
-};
-byId("flip-card").onclick = () => {
-  const answer = byId("card-reverse");
-  answer.hidden = !answer.hidden;
-  byId("flip-card").textContent = answer.hidden ? "Reveal answer" : "Hide answer";
-};
-byId("next-card").onclick = () => {
-  cardIndex = (cardIndex + 1) % lesson().cards.length;
-  renderCard();
-};
-for (const [id, target, label] of [["hint","practice-hint","hint"],["solution","practice-work","solution"]]) {
-  byId(id).onclick = () => {
-    const content = byId(target);
-    content.hidden = !content.hidden;
-    byId(id).textContent = (content.hidden ? "Show " : "Hide ") + label;
-  };
-}
-resetLesson();
-
-// Java serves this page as frontend/index.html. Direct file access runs the presentation.
-const live = /^https?:$/.test(location.protocol);
-let pendingId = "";
-let signedInRole = "";
-async function api(path, data, options) {
-  const response = await fetch("/api/" + path, options || (data ? {method:"POST",body:new URLSearchParams(data)} : {}));
-  const text = await response.text();
-  if (!response.ok) throw new Error(text || "Request failed.");
-  return text;
-}
-function feedback(screen,text) {
-  let note = screen.querySelector(".action-feedback");
-  if (!note) {
-    note = document.createElement("p");
-    note.className = "action-feedback note";
-    note.setAttribute("role","status");
-    screen.querySelector(".panel").append(note);
-  }
-  note.textContent = text;
-}
-function action(screenId, label, handler) {
-  const section = byId(screenId);
-  const button = [...section.querySelectorAll("button")].find(b => b.textContent.trim() === label);
-  button.disabled = false;
-  button.onclick = async () => {
-    button.disabled = true;
-    try {await handler(section);}
-    catch(error){feedback(section,error.message);}
-    finally{button.disabled=false;}
-  };
-}
-function openAccount(identity) {
-  const [role] = identity.split("|");
-  if (!["Teacher","Student"].includes(role)) throw Error("Open this page through Arc’s Java server.");
-  signedInRole = role.toLowerCase();
-  location.hash = signedInRole;
-}
-function emailValue(screen){return screen.querySelector('input[inputmode="email"]').value;}
-function passwordValue(screen){return screen.querySelector('input[type="password"]').value;}
-for (const input of document.querySelectorAll("#login input, #register input, #verify input")) input.readOnly = false;
-action("register","Request code", async screen => {
-  if(live){
-    pendingId = await api("register",{
-      name:screen.querySelector('input[type="text"]').value,
-      email:emailValue(screen),role:roleControl.value,password:passwordValue(screen),
-      confirm:screen.querySelectorAll('input[type="password"]')[1].value
+  }else if(page==="prediction"){
+    try {
+      const plan=await get("plan",{courseId:course.id});
+      if(plan)panel("Your revision plan",plan.text||"No plan yet.");
+    } catch(error) {
+      if(error.status !== 404) throw error;
+      panel("Your revision plan","No plan yet. Generate one from your course material.");
+    }
+    button("Generate plan",async()=>{const p=await api("plan/generate",{courseId:course.id});panel("Revision plan",p.text);});
+  }else if(page==="chat"){
+    const messages=panel("Study companion","Ask about your selected course"+(topic?" and "+topic.name:"")+".");
+    messages.setAttribute("role","log");
+    form("Ask Arc",f=>field(f,"Your question","message","textarea"),"Send",async(d,f)=>{
+      const r=await api("chat",{...d,courseId:course.id,...(topic?{topicId:topic.id}:{})});
+      messages.append(el("p","You — "+d.message),el("p","Arc — "+r.reply));f.reset();
     });
-  }
-  screen.querySelectorAll('input[type="password"]').forEach(input=>input.value="");
-  location.hash="verify";
-  feedback(byId("verify"),live?"Enter the code issued by your server.":"Preview only. No code was sent.");
-});
-action("verify","Resend code",()=>{location.hash="register";feedback(byId("register"),"Re-enter your password and request a fresh code.");});
-action("verify","Verify account",async screen=>{
-  if(live)openAccount(await api("verify",{id:pendingId,code:screen.querySelector("input").value}));
-  else location.hash=roleControl.value.toLowerCase();
-  screen.querySelector("input").value="";
-});
-action("login","Sign in",async screen=>{
-  if(live)openAccount(await api("login",{email:emailValue(screen),password:passwordValue(screen)}));
-  else location.hash=roleControl.value.toLowerCase();
-  screen.querySelector('input[type="password"]').value="";
-});
-const privateNotes=document.createElement("div");
-byId("study").append(privateNotes);
-const teacherNotes=document.createElement("div");
-byId("materials").append(teacherNotes);
-function displayNote(parent,title,text){
-  const card=document.createElement("details");
-  const heading=document.createElement("summary");
-  heading.textContent=title;
-  const content=document.createElement("p");
-  content.style.whiteSpace="pre-wrap";
-  content.textContent=text;
-  card.append(heading,content);
-  parent.append(card);
-}
-async function loadNotes(){
-  if(!live || !signedInRole)return;
-  const parent=signedInRole==="teacher"?teacherNotes:privateNotes;
-  const records=await api("lessons");
-  parent.replaceChildren();
-  for(const line of records.trim().split("\n").filter(Boolean)){
-    const bytes=Uint8Array.from(atob(line),c=>c.charCodeAt(0));
-    const [,title,...body]=new TextDecoder().decode(bytes).split("\n");
-    displayNote(parent,title,body.join("\n"));
+  }else{
+    if(!topic){go("topics");return;}
+    content.append(el("h2",topic.name));
+    if(page==="cards"){
+      const cards=await get("flashcards",{topicId:topic.id});if(!cards)return;
+      if(!cards.length)panel("Flashcards","No cards yet. Generate a deck from your topic documents.");
+      for(const c of cards){const d=el("details",null,"panel");d.append(el("summary",c.front),el("p",c.back));content.append(d);}
+      if(user.accountType !== "TEACHER_ORG") button("Generate flashcards",async()=>{await api("flashcards/generate",{topicId:topic.id});await render();});
+    }else{
+      if(course.canEdit){
+      form("Add notes",f=>field(f,"Choose a file","file","file"),"Upload",async(_,f)=>{
+        const file=f.elements.file.files[0];await api("upload",{topicId:topic.id,filename:file.name},file);await render();
+      });
+      form("Paste text notes",f=>{field(f,"Filename","filename").value="notes.txt";field(f,"Notes","text","textarea");},"Save notes",async d=>{await api("upload",{topicId:topic.id,filename:d.filename},new Blob([d.text],{type:"text/plain;charset=UTF-8"}));await render();});
+      }
+      const docs=await get("documents",{topicId:topic.id});if(!docs)return;
+      if(!docs.length)panel("Documents","Upload your first document.");
+      for(const d of docs){
+        panel(d.filename,d.status);
+        if(d.status==="NO_TEXT" && course.canEdit)form("Add transcript for "+d.filename,f=>field(f,"Transcript","text","textarea"),"Save transcript",async data=>{await api("documents/transcript",{documentId:d.id},new Blob([data.text],{type:"text/plain;charset=UTF-8"}));await render();});
+      }
+      button("Create quiz",()=>go("editor"));
+    }
   }
 }
-for(const [screenId,label] of [["upload","Save lesson"],["study","Save private lesson"]]){
-  const screen=byId(screenId);
-  const fileInput=screen.querySelector('input[type="file"]');
-  const text=screen.querySelector("textarea");
-  fileInput.onchange=async()=>{
-    const file=fileInput.files[0];
-    if(!file)return;
-    if(!live){feedback(screen,"File selected. Paste text below for the offline walkthrough.");return;}
-    const saveButton=screen.querySelector("button");
-    saveButton.disabled=fileInput.disabled=true;
+async function nextQuestion(){
+  const activeAttempt = attempt;
+  const version = revision;
+  try {
+    if(!question) question = await api("attempt/next",{attemptId:activeAttempt});
+  } catch(error) {
+    if(error.status !== 404) throw error;
+    try {
+      const result = await api("attempt/result?attemptId="+activeAttempt);
+      clearAttempt(); showResult(result); return;
+    } catch(resultError) {
+      if(resultError.status !== 404) throw resultError;
+      clearAttempt();
+      panel("Quiz unavailable","This attempt expired or the server restarted. Choose a quiz to begin again.");
+      button("Choose course",()=>go("courses")); return;
+    }
+  }
+  if(version !== revision) return;
+  content.querySelectorAll(".quiz-question").forEach(node=>node.remove());
+  const current=question;
+  const p=panel("Question",current.prompt);
+  p.classList.add("quiz-question");
+  const f=el("form");const group=el("fieldset");group.append(el("legend","Choose one answer"));
+  current.options.forEach((text,index)=>{const label=el("label",null,"option");const radio=el("input");radio.type="radio";radio.name="answer";radio.value=index;radio.required=true;label.append(radio,document.createTextNode(text));group.append(label);});
+  f.append(group);p.append(f);
+  const submit=el("button","Submit answer","btn");submit.type="submit";f.append(submit);
+  f.onsubmit=async e=>{
+    e.preventDefault();if(submit.disabled)return;submit.disabled=true;
     try{
-      text.value=await api("import",null,{method:"POST",body:file,headers:{"X-Arc-Format":file.name.split(".").pop().toLowerCase()}});
-      feedback(screen,"Review the extracted text before saving.");
-    }catch(error){feedback(screen,error.message);}
-    finally{saveButton.disabled=fileInput.disabled=false;}
+      const answer=await api("attempt/answer",{attemptId:activeAttempt,questionId:current.id,answerIndex:new FormData(f).get("answer")});
+      question=null;f.replaceChildren(el("p",answer.correct?"Correct answer.":"Incorrect answer."));
+      if(answer.finished){const result=answer.result || await api("attempt/result?attemptId="+attempt);clearAttempt();showResult(result); }
+      else {
+        const next = button("Next question",async()=>{await nextQuestion();next.remove();},p);
+      }
+    }catch(error){status.textContent=error.message;submit.disabled=false;}
   };
-  action(screenId,label,async()=>{
-    const title=screen.querySelector('input[type="text"]')?.value || fileInput.files[0]?.name || "Personal notes";
-    if(live){await api("lessons",{title,text:text.value});await loadNotes();}
-    else displayNote(screenId==="upload"?teacherNotes:privateNotes,title,text.value);
-    if(screenId==="upload")location.hash="materials";
-    feedback(screen,live?"Lesson saved.":"Lesson added for this walkthrough.");
-  });
 }
-action("editor","Generate draft",screen=>{
-  screen.querySelector("article").scrollIntoView();
-  feedback(screen,"Showing the example draft. AI generation requires the Java quiz service.");
-});
-action("editor","Publish quiz",screen=>feedback(screen,"Publication preview complete. The Java quiz service will publish the reviewed draft."));
-action("quiz","Submit answer",()=>{location.hash="results";});
-if(live){
-  const refreshIdentity=async()=>{
-    try{const user=await api("me");if(user){openAccount(user);await loadNotes();}}
-    catch(error){feedback(byId("login"),error.message);}
-  };
-  refreshIdentity();
-  for(const id of ["teacher","student"]){
-    const exit=document.createElement("button");
-    exit.className="btn alt";exit.textContent="Sign out";
-    exit.onclick=async()=>{try{await api("logout",{});location.replace(location.pathname);}catch(e){feedback(byId(id),e.message);}};
-    byId(id).append(exit);
-  }
-}
-window.addEventListener("hashchange",()=>{
-  if(["#materials","#study"].includes(location.hash))loadNotes().catch(e=>feedback(byId(location.hash.slice(1)),e.message));
-});
+function refresh(){render().catch(e=>{status.textContent=e.message;});}
+window.addEventListener("hashchange",refresh);
+document.querySelector("#arc-chatbot").onclick=()=>go("chat");
+refresh();

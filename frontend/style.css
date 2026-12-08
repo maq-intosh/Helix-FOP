@@ -337,3 +337,13 @@ header, input, select, textarea { background: var(--surface); }
 @keyframes tutor-in{from{opacity:.2;transform:translateY(12px)}}
 @media(max-width:500px){#tutor-dialog{inset:auto 3vw 10px auto}.tutor-top{padding:14px 16px}.tutor-top h2{font-size:28px}}
 @media(prefers-reduced-motion:reduce){#tutor-dialog[open]{animation:none}}
+[hidden]{display:none!important}
+#workspace-nav{margin-bottom:24px}
+#status:not(:empty){padding:14px;border:1px solid var(--line);border-radius:12px;background:var(--mint)}
+#content>.panel,#content>form{margin-block:20px}
+#content .btn{margin:6px}
+#content p{white-space:pre-wrap;overflow-wrap:anywhere}
+.table-wrap{overflow-x:auto;margin-block:24px}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;padding:12px;border-bottom:1px solid var(--line)}
+button{cursor:pointer}
