@@ -1,0 +1,199 @@
+package helix;
+
+import com.sun.net.httpserver.HttpServer;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+public final class CoreDemo {
+    private final HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();
+    private String origin;
+    private int checks;
+
+    public static void main(String[] args) throws Exception {
+        new CoreDemo().run();
+    }
+
+    private void run() throws Exception {
+        Path data = Files.createTempDirectory("helix-core-demo-");
+        check(QuizService.readiness(new int[]{1, 2, 3}, new int[]{1, 2, 2}) == 90, "Mixed-level readiness");
+        check(QuizService.readiness(new int[]{0, 1, 0}, new int[]{0, 1, 0}) == 70, "Unassessed high band");
+        String stale;
+        int finished;
+        HttpServer first = new Main(data, Path.of("frontend"), new FixtureAi()).start(0);
+        try {
+            origin = "http://127.0.0.1:" + first.getAddress().getPort();
+            call("GET", "courses", "", 401);
+            call("POST", "register", "name=New&email=another@demo.edu&password=LongPassword123", 400);
+            call("POST", "register", "name=New&email=new@example.com&password=LongPassword123", 200);
+            call("POST", "register", "name=New&email=new@example.com&password=LongPassword123", 400);
+            check(call("POST", "login", "email=nobody@example.com&password=wrong", 401)
+                    .equals(call("POST", "login", "email=student@demo.edu&password=wrong", 401)), "Generic login failures");
+            String teacher = login("teacher@demo.edu", "HelixDemo42");
+            String student = login("student@demo.edu", "HelixDemo42");
+            String personal = login("new@example.com", "LongPassword123");
+            stale = student;
+            check(call("GET", "me?token=" + teacher, "", 200).contains("TEACHER_ORG"), "Teacher role");
+            int orgCourse = number(call("GET", "courses?token=" + student, "", 200), "id");
+            int orgTopic = number(call("GET", "topics?courseId=" + orgCourse + "&token=" + student, "", 200), "id");
+            call("GET", "topics?courseId=" + orgCourse + "&token=" + personal, "", 403);
+            call("POST", "topics/create", "courseId=" + orgCourse + "&name=Blocked&token=" + student, 403);
+            int ownCourse = number(call("POST", "courses/create", "name=My+Course&token=" + personal, 200), "id");
+            int ownTopic = number(call("POST", "topics/create", "courseId=" + ownCourse + "&name=My+Topic&token=" + personal, 200), "id");
+            int doc = number(call("POST", "upload?topicId=" + ownTopic + "&filename=lesson.txt&token=" + personal,
+                    "Sample text needs to survive a restart.", 200), "id");
+            call("GET", "documents/text?documentId=" + doc + "&token=" + teacher, "", 403);
+            check(call("GET", "documents/text?documentId=" + doc + "&token=" + personal, "", 200)
+                    .contains("survive a restart."), "Read the extracted document");
+            check(call("GET", "flashcards?topicId=" + ownTopic + "&token=" + personal, "", 200)
+                    .contains("Fixture front"), "AI-generated flashcards");
+            check(call("POST", "plan/generate", "courseId=" + ownCourse + "&token=" + personal, 200)
+                    .contains("Practice topic"), "Private study plan");
+            check(call("POST", "chat", "courseId=" + ownCourse + "&topicId=" + ownTopic + "&message=help&token=" + personal, 200)
+                    .contains("Sample text"), "Scoped chat receives document context");
+            check(call("POST", "upload?topicId=" + ownTopic + "&filename=slides.pptx&token=" + personal,
+                    office("ppt/slides/slide1.xml", "<p><t>Slide content</t></p>"), 200).contains("\"status\":\"OK\""),
+                    "PPTX extraction");
+            check(call("POST", "upload?topicId=" + ownTopic + "&filename=notes.docx&token=" + personal,
+                    office("word/document.xml", "<p><t>Word content</t></p>"), 200).contains("\"status\":\"OK\""),
+                    "DOCX extraction");
+            check(call("POST", "upload?topicId=" + ownTopic + "&filename=bad.docx&token=" + personal,
+                    "Corrupt", 200).contains("\"status\":\"FAILED\""), "Extraction failure state");
+            String video = call("POST", "upload?topicId=" + ownTopic + "&filename=lesson.mp4&token=" + personal,
+                    "Test video bytes", 200);
+            check(video.contains("\"status\":\"NO_TEXT\""), "MP4 awaits transcript");
+            int videoId = number(video, "id");
+            call("POST", "documents/transcript?documentId=" + videoId + "&token=" + teacher, "Other user", 403);
+            check(call("POST", "documents/transcript?documentId=" + videoId + "&token=" + personal,
+                    "Video transcript supplied by uploader.", 200).contains("\"status\":\"OK\""), "Transcript updates the document");
+
+            int draft = number(call("POST", "quizzes/create", "topicId=" + orgTopic
+                    + "&title=Teacher+Draft&mode=EASY&length=2&token=" + teacher, 200), "id");
+            check(!call("GET", "quizzes?courseId=" + orgCourse + "&token=" + student, "", 200)
+                    .contains("Teacher Draft"), "Unpublished quiz hidden");
+            call("POST", "quizzes/publish", "quizId=" + draft + "&token=" + student, 403);
+            call("POST", "quizzes/publish", "quizId=" + draft + "&token=" + teacher, 200);
+            check(call("GET", "quizzes?courseId=" + orgCourse + "&token=" + student, "", 200)
+                    .contains("Teacher Draft"), "Published quiz visible");
+            int privateQuiz = number(call("POST", "quizzes/create", "topicId=" + orgTopic
+                    + "&title=Student+Private&mode=EASY&length=2&token=" + student, 200), "id");
+            check(!call("GET", "quizzes?courseId=" + orgCourse + "&token=" + teacher, "", 200)
+                    .contains("Student Private"), "Private org-student quiz hidden from teacher");
+            call("GET", "teacher/results?quizId=" + privateQuiz + "&token=" + teacher, "", 403);
+
+            int sharedQuiz = number(call("GET", "quizzes?courseId=" + orgCourse + "&token=" + student, "", 200), "id");
+            int attempt = number(call("POST", "attempt/start", "quizId=" + sharedQuiz + "&token=" + student, 200), "attemptId");
+            String answerForm = "attemptId=" + attempt + "&token=" + student;
+            for (int i = 0; i < 3; i++) {
+                String question = call("POST", "attempt/next", answerForm, 200);
+                check(!question.contains("\"answer") && question.contains("\"options\""), "Question withholds answer key");
+                if (i == 0) {
+                    check(number(question, "level") == 2, "Dynamic starts at medium");
+                    call("POST", "attempt/answer", answerForm + "&questionId=999999&answerIndex=0", 409);
+                }
+                if (i == 1) check(number(question, "level") == 3, "Correct answer raises difficulty");
+                call("POST", "attempt/answer", answerForm + "&questionId=" + number(question, "id") + "&answerIndex=0", 200);
+            }
+            finished = attempt;
+            check(call("GET", "attempt/result?attemptId=" + finished + "&token=" + student, "", 200)
+                    .contains("\"grade\""), "Persisted result");
+            call("GET", "attempt/result?attemptId=" + finished + "&token=" + personal, "", 403);
+            check(call("GET", "teacher/results?quizId=" + sharedQuiz + "&token=" + teacher, "", 200)
+                    .contains("\"id\":" + finished), "Teacher sees shared quiz results");
+            call("GET", "teacher/weakTopics?quizId=" + sharedQuiz + "&token=" + teacher, "", 200);
+            call("POST", "logout", "token=" + personal, 200);
+            call("GET", "me?token=" + personal, "", 401);
+            check(Files.readString(data.resolve("helix.txt")).startsWith("HELIX|1"), "Text snapshot on disk");
+        } finally {
+            first.stop(0);
+        }
+
+        HttpServer second = new Main(data, Path.of("frontend"), null).start(0);
+        try {
+            origin = "http://127.0.0.1:" + second.getAddress().getPort();
+            call("GET", "me?token=" + stale, "", 401);
+            String personal = login("new@example.com", "LongPassword123");
+            int courseId = number(call("GET", "courses?token=" + personal, "", 200), "id");
+            int topicId = number(call("GET", "topics?courseId=" + courseId + "&token=" + personal, "", 200), "id");
+            check(call("GET", "documents?topicId=" + topicId + "&token=" + personal, "", 200)
+                    .contains("lesson.mp4"), "Documents persist after restart");
+            check(call("GET", "plan?courseId=" + courseId + "&token=" + personal, "", 200)
+                    .contains("Practice topic"), "Cached plan persists without a provider");
+            call("POST", "flashcards/generate", "topicId=" + topicId + "&token=" + personal, 503);
+            String student = login("student@demo.edu", "HelixDemo42");
+            call("GET", "attempt/result?attemptId=" + finished + "&token=" + student, "", 200);
+        } finally {
+            second.stop(0);
+        }
+        System.out.println("CoreDemo passed " + checks + " checks.");
+        System.out.println("Demo snapshot: " + data.resolve("helix.txt"));
+    }
+
+    private String login(String email, String password) throws Exception {
+        String response = call("POST", "login", "email=" + email + "&password=" + password, 200);
+        Matcher found = Pattern.compile("\"token\":\"([0-9a-f]{32})\"").matcher(response);
+        check(found.find(), "Login returned a token");
+        return found.group(1);
+    }
+
+    private String call(String method, String path, String body, int status) throws Exception {
+        return call(method, path, body.getBytes(StandardCharsets.UTF_8), status);
+    }
+
+    private String call(String method, String path, byte[] body, int status) throws Exception {
+        HttpRequest request = HttpRequest.newBuilder(URI.create(origin + "/api/" + path))
+                .timeout(Duration.ofSeconds(5))
+                .method(method, body.length == 0 ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofByteArray(body))
+                .build();
+        HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+        check(response.statusCode() == status, method + " " + path.split("\\?", 2)[0]
+                + " expected " + status + " but got " + response.statusCode() + ": " + response.body());
+        return response.body();
+    }
+
+    private void check(boolean condition, String message) {
+        if (!condition) throw new AssertionError(message);
+        checks++;
+    }
+
+    private int number(String json, String field) {
+        Matcher match = Pattern.compile("\"" + field + "\":(\\d+)").matcher(json);
+        check(match.find(), "Missing numeric response field: " + field);
+        return Integer.parseInt(match.group(1));
+    }
+
+    private static byte[] office(String filename, String xml) throws IOException {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try (ZipOutputStream archive = new ZipOutputStream(bytes)) {
+            archive.putNextEntry(new ZipEntry(filename));
+            archive.write(xml.getBytes(StandardCharsets.UTF_8));
+        }
+        return bytes.toByteArray();
+    }
+
+    private static final class FixtureAi implements StudyAi {
+        public Material generate(String topic, String text) {
+            DraftCard[] cards = new DraftCard[8];
+            DraftQuestion[] questions = new DraftQuestion[15];
+            for (int i = 0; i < cards.length; i++) cards[i] = new DraftCard("Fixture front " + i, "Fixture back " + i);
+            for (int i = 0; i < questions.length; i++) {
+                questions[i] = new DraftQuestion("TF", i / 5 + 1, "Fixture question " + i, null, 0);
+            }
+            return new Material(cards, questions);
+        }
+
+        public String plan(String course, String context) { return "Practice topic in " + course; }
+        public String chat(String context, String message) { return context; }
+    }
+}
