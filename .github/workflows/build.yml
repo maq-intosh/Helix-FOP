@@ -2,9 +2,12 @@ name: build
 
 on:
   push:
-    branches: [main]
+    branches: [main, ai, bugs]
   pull_request:
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   build:
