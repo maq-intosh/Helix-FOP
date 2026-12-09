@@ -2,10 +2,10 @@ Hi, this is our FOP project.
 
 ## Run it with the real AI
 
-Helix uses two AIs: **Google Gemini** turns uploads into flashcards, quiz questions, study plans and feedback, and **Claude Haiku** answers the course chat bot.
+Helix uses two AIs: **Google Gemini** turns uploads into flashcards, quiz questions, study plans and feedback, and **DeepSeek Flash** answers the course chat bot.
 
 1. Open the `.env` file in the project folder (copy `.env.example` to `.env` if it is missing) and fill in the two keys after the `=` signs:
-   - `HELIX_CLAUDE_API_KEY=` a Claude API key from platform.claude.com → API Keys (starts with `sk-ant-`)
+   - `HELIX_DEEPSEEK_API_KEY=` a DeepSeek API key from platform.deepseek.com → API Keys
    - `HELIX_GEMINI_API_KEY=` a Gemini API key from aistudio.google.com → Get API key
 
    `.env` is git-ignored. Never commit it, and never paste a key into code or chat.

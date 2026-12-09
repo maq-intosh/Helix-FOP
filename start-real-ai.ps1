@@ -1,11 +1,11 @@
 <#
-  Starts Helix with the real AIs: Google Gemini for uploads/study material, Claude Haiku for the chat bot.
+  Starts Helix with the real AIs: Google Gemini for uploads/study material, DeepSeek Flash for the chat bot.
 
   Usage (from the project folder):
     powershell -ExecutionPolicy Bypass -File .\start-real-ai.ps1
 
   The keys are read by the Java server from the .env file in this folder:
-    HELIX_CLAUDE_API_KEY=...   (chat bot)
+    HELIX_DEEPSEEK_API_KEY=...   (chat bot)
     HELIX_GEMINI_API_KEY=...   (uploads -> flashcards, questions, plan, feedback)
   This script only checks that they are filled in; it never prints them.
 #>
@@ -24,12 +24,10 @@ if (-not (Test-Path .env)) {
 }
 $filled = @{}
 foreach ($line in Get-Content .env) {
-    if ($line -match '^\s*(HELIX_CLAUDE_API_KEY|HELIX_GEMINI_API_KEY)\s*=\s*(\S.*)$') { $filled[$Matches[1]] = $Matches[2].Trim() }
+    if ($line -match '^\s*(HELIX_DEEPSEEK_API_KEY|HELIX_GEMINI_API_KEY)\s*=\s*(\S.*)$') { $filled[$Matches[1]] = $Matches[2].Trim() }
 }
-if (-not $filled["HELIX_CLAUDE_API_KEY"] -and -not $env:HELIX_CLAUDE_API_KEY) {
-    Write-Host "HELIX_CLAUDE_API_KEY is empty in .env: the chat bot will show an error until you add it." -ForegroundColor Yellow
-} elseif ($filled["HELIX_CLAUDE_API_KEY"] -and -not $filled["HELIX_CLAUDE_API_KEY"].StartsWith("sk-ant-")) {
-    Write-Host "Warning: Claude API keys normally start with 'sk-ant-'." -ForegroundColor Yellow
+if (-not $filled["HELIX_DEEPSEEK_API_KEY"] -and -not $env:HELIX_DEEPSEEK_API_KEY) {
+    Write-Host "HELIX_DEEPSEEK_API_KEY is empty in .env: the chat bot will show an error until you add it." -ForegroundColor Yellow
 }
 if (-not $filled["HELIX_GEMINI_API_KEY"] -and -not $env:HELIX_GEMINI_API_KEY) {
     Write-Host "HELIX_GEMINI_API_KEY is empty in .env: uploads will save but not generate cards until you add it." -ForegroundColor Yellow

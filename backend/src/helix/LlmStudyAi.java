@@ -13,17 +13,16 @@ import java.util.function.Function;
  * Server-side StudyAi adapter that uses two AI providers, built on java.net.http.HttpClient.
  *
  * <p>Enable it with {@code HELIX_AI_ADAPTER=helix.LlmStudyAi}. By default AI #1 (study material:
- * cards, questions, plans, feedback wording) uses Google Gemini and AI #2 (course chat) uses Claude.
+ * cards, questions, plans, feedback wording) uses Google Gemini and AI #2 (course chat) uses DeepSeek.
  * Settings are read from the {@code .env} file in the working directory (or {@code HELIX_ENV_FILE}),
  * then from the server environment:
  * <ul>
- *   <li>{@code HELIX_CLAUDE_API_KEY}, {@code HELIX_GEMINI_API_KEY} - the two keys; sent only in request headers;</li>
- *   <li>{@code HELIX_CHAT_PROVIDER} (default claude), {@code HELIX_STUDY_PROVIDER} (default gemini);</li>
- *   <li>{@code HELIX_CLAUDE_MODEL} (default {@value ClaudeClient#DEFAULT_MODEL}),
+ *   <li>{@code HELIX_DEEPSEEK_API_KEY}, {@code HELIX_GEMINI_API_KEY} - the two keys; sent only in request headers;</li>
+ *   <li>{@code HELIX_CHAT_PROVIDER} (default deepseek), {@code HELIX_STUDY_PROVIDER} (default gemini);</li>
+ *   <li>{@code HELIX_DEEPSEEK_MODEL} (default {@value DeepSeekClient#DEFAULT_MODEL}),
  *       {@code HELIX_GEMINI_MODEL} (default {@value GeminiClient#DEFAULT_MODEL});</li>
  *   <li>{@code HELIX_AI_TIMEOUT_SECONDS} (default 90, 5-300);</li>
- *   <li>{@code HELIX_CLAUDE_API_URL}, {@code HELIX_GEMINI_API_URL} - https only (loopback http for tests);</li>
- *   <li>{@code HELIX_CLAUDE_FALLBACKS=off} stops requesting server-side refusal fallbacks.</li>
+ *   <li>{@code HELIX_DEEPSEEK_API_URL}, {@code HELIX_GEMINI_API_URL} - https only (loopback http for tests);</li>
  * </ul>
  * Every failure is an {@link AIServiceException} whose message is safe to show in the browser:
  * no key, prompt, course text or provider error body is ever included.
@@ -163,21 +162,20 @@ public final class LlmStudyAi implements StudyAi {
             }
         }
 
-        String claudeModel = orDefault(value(config, "HELIX_CLAUDE_MODEL"), ClaudeClient.DEFAULT_MODEL);
-        URI claudeUrl = uri(value(config, "HELIX_CLAUDE_API_URL"), ClaudeClient.DEFAULT_ENDPOINT);
-        boolean fallbacks = !"off".equalsIgnoreCase(String.valueOf(value(config, "HELIX_CLAUDE_FALLBACKS")));
-        ClaudeClient.Settings claudeSettings = ClaudeClient.Settings.of(claudeUrl,
-                value(config, "HELIX_CLAUDE_API_KEY"), claudeModel, timeout, fallbacks);
+        String deepseekModel = orDefault(value(config, "HELIX_DEEPSEEK_MODEL"), DeepSeekClient.DEFAULT_MODEL);
+        URI deepseekUrl = uri(value(config, "HELIX_DEEPSEEK_API_URL"), DeepSeekClient.DEFAULT_ENDPOINT);
+        DeepSeekClient.Settings deepseekSettings = DeepSeekClient.Settings.of(deepseekUrl,
+                value(config, "HELIX_DEEPSEEK_API_KEY"), deepseekModel, timeout);
 
         String geminiModel = orDefault(value(config, "HELIX_GEMINI_MODEL"), GeminiClient.DEFAULT_MODEL);
         URI geminiUrl = uri(value(config, "HELIX_GEMINI_API_URL"), GeminiClient.DEFAULT_BASE);
         GeminiClient.Settings geminiSettings = GeminiClient.Settings.of(geminiUrl,
                 value(config, "HELIX_GEMINI_API_KEY"), geminiModel, timeout);
 
-        ModelClient claude = new ClaudeClient(claudeSettings);
+        ModelClient deepseek = new DeepSeekClient(deepseekSettings);
         ModelClient gemini = new GeminiClient(geminiSettings);
-        ModelClient study = pick(value(config, "HELIX_STUDY_PROVIDER"), "HELIX_STUDY_PROVIDER", gemini, claude, gemini);
-        ModelClient chat = pick(value(config, "HELIX_CHAT_PROVIDER"), "HELIX_CHAT_PROVIDER", claude, claude, gemini);
+        ModelClient study = pick(value(config, "HELIX_STUDY_PROVIDER"), "HELIX_STUDY_PROVIDER", gemini, deepseek, gemini);
+        ModelClient chat = pick(value(config, "HELIX_CHAT_PROVIDER"), "HELIX_CHAT_PROVIDER", deepseek, deepseek, gemini);
         if (timeoutProblem != null) {
             study = new Broken(timeoutProblem, timeout);
             chat = study;
@@ -187,21 +185,21 @@ public final class LlmStudyAi implements StudyAi {
         return new ModelClient[] {study, chat};
     }
 
-    private static ModelClient pick(String choice, String name, ModelClient fallback, ModelClient claude, ModelClient gemini) {
+    private static ModelClient pick(String choice, String name, ModelClient fallback, ModelClient deepseek, ModelClient gemini) {
         if (choice == null) return fallback;
         return switch (choice.toLowerCase()) {
-            case "claude", "anthropic", "haiku" -> claude;
+            case "deepseek" -> deepseek;
             case "gemini", "google" -> gemini;
-            default -> new Broken(name + " must be claude or gemini.", fallback.timeout());
+            default -> new Broken(name + " must be deepseek or gemini.", fallback.timeout());
         };
     }
 
     /** Startup line for the server log: which provider does which job and whether it is ready. Never prints keys. */
     private static void report(String job, ModelClient client) {
-        String problem = client instanceof ClaudeClient c ? c.settings().problem()
+        String problem = client instanceof DeepSeekClient c ? c.settings().problem()
                 : client instanceof GeminiClient g ? g.settings().problem()
                 : client instanceof Broken b ? b.problem : null;
-        String detail = client instanceof ClaudeClient c ? c.settings().model()
+        String detail = client instanceof DeepSeekClient c ? c.settings().model()
                 : client instanceof GeminiClient g ? g.settings().model() : "";
         System.err.println("Helix AI " + job + ": " + client.label() + (detail.isEmpty() ? "" : " " + detail)
                 + (problem == null ? " (ready)" : " - " + problem));

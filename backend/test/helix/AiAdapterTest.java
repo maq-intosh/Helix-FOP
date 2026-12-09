@@ -15,7 +15,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Tests LlmStudyAi against fixed fake providers that speak the Claude Messages and Gemini generateContent shapes on loopback.
+ * Tests LlmStudyAi against fixed fake providers that speak the DeepSeek Messages and Gemini generateContent shapes on loopback.
  * No real key or network access is used. Run: java -cp out helix.AiAdapterTest
  */
 public final class AiAdapterTest {
@@ -77,21 +77,21 @@ public final class AiAdapterTest {
 
     private void unitConfiguration() throws Exception {
         int before = fake.requests;
-        ClaudeClient noClaude = new ClaudeClient(ClaudeClient.Settings.of(fake.uri(), null, "claude-haiku-5-5", Duration.ofSeconds(5), true));
+        DeepSeekClient noDeepSeek = new DeepSeekClient(DeepSeekClient.Settings.of(fake.uri(), null, "deepseek-flash", Duration.ofSeconds(5)));
         GeminiClient noGemini = new GeminiClient(GeminiClient.Settings.of(fake.geminiBase(), "  ", "gemini-3.5-flash-lite", Duration.ofSeconds(5)));
-        LlmStudyAi noKeys = new LlmStudyAi(noGemini, noClaude);
+        LlmStudyAi noKeys = new LlmStudyAi(noGemini, noDeepSeek);
         expectAiError(() -> noKeys.generate("Topic", "Material"), "HELIX_GEMINI_API_KEY");
-        expectAiError(() -> noKeys.chat("Context", "Question"), "HELIX_CLAUDE_API_KEY");
+        expectAiError(() -> noKeys.chat("Context", "Question"), "HELIX_DEEPSEEK_API_KEY");
         check(fake.requests == before, "Missing keys make no provider call");
 
         LlmStudyAi plainHttp = new LlmStudyAi(
                 new GeminiClient(GeminiClient.Settings.of(URI.create("http://example.com/v1beta"), KEY, "gemini-3.5-flash-lite", Duration.ofSeconds(5))),
-                new ClaudeClient(ClaudeClient.Settings.of(URI.create("http://example.com/v1/messages"), KEY, "claude-haiku-5-5", Duration.ofSeconds(5), true)));
+                new DeepSeekClient(DeepSeekClient.Settings.of(URI.create("http://example.com/v1/messages"), KEY, "deepseek-flash", Duration.ofSeconds(5))));
         expectAiError(() -> plainHttp.plan("Course", "Topic"), "HELIX_GEMINI_API_URL must use https");
-        expectAiError(() -> plainHttp.chat("Context", "Question"), "HELIX_CLAUDE_API_URL must use https");
+        expectAiError(() -> plainHttp.chat("Context", "Question"), "HELIX_DEEPSEEK_API_URL must use https");
 
         ModelClient[] defaults = LlmStudyAi.fromConfig(name -> switch (name) {
-            case "HELIX_CLAUDE_API_KEY" -> KEY;
+            case "HELIX_DEEPSEEK_API_KEY" -> KEY;
             case "HELIX_GEMINI_API_KEY" -> KEY + "-g";
             default -> null;
         });
@@ -99,55 +99,55 @@ public final class AiAdapterTest {
                 && g.settings().model().equals(GeminiClient.DEFAULT_MODEL)
                 && g.settings().endpoint().toString().equals(GeminiClient.DEFAULT_BASE + "/models/gemini-3.5-flash-lite:generateContent"),
                 "Study material defaults to Gemini");
-        check(defaults[1] instanceof ClaudeClient c && c.settings().problem() == null
-                && c.settings().model().equals("claude-haiku-5-5")
-                && c.settings().endpoint().toString().equals(ClaudeClient.DEFAULT_ENDPOINT), "Chat defaults to Claude Haiku");
+        check(defaults[1] instanceof DeepSeekClient c && c.settings().problem() == null
+                && c.settings().model().equals("deepseek-flash")
+                && c.settings().endpoint().toString().equals(DeepSeekClient.DEFAULT_ENDPOINT), "Chat defaults to DeepSeek Flash");
         check(!((GeminiClient) defaults[0]).settings().toString().contains(KEY)
-                && !((ClaudeClient) defaults[1]).settings().toString().contains(KEY), "Settings never print keys");
+                && !((DeepSeekClient) defaults[1]).settings().toString().contains(KEY), "Settings never print keys");
 
         ModelClient[] swapped = LlmStudyAi.fromConfig(name -> switch (name) {
-            case "HELIX_CLAUDE_API_KEY", "HELIX_GEMINI_API_KEY" -> KEY;
-            case "HELIX_STUDY_PROVIDER" -> "Claude";
+            case "HELIX_DEEPSEEK_API_KEY", "HELIX_GEMINI_API_KEY" -> KEY;
+            case "HELIX_STUDY_PROVIDER" -> "DeepSeek";
             case "HELIX_CHAT_PROVIDER" -> "gemini";
             case "HELIX_GEMINI_MODEL" -> "gemini-2.5-pro";
             default -> null;
         });
-        check(swapped[0] instanceof ClaudeClient && swapped[1] instanceof GeminiClient g2
+        check(swapped[0] instanceof DeepSeekClient && swapped[1] instanceof GeminiClient g2
                 && g2.settings().model().equals("gemini-2.5-pro"), "Providers can be swapped per job");
         ModelClient[] wrong = LlmStudyAi.fromConfig(name -> switch (name) {
-            case "HELIX_CLAUDE_API_KEY", "HELIX_GEMINI_API_KEY" -> KEY;
+            case "HELIX_DEEPSEEK_API_KEY", "HELIX_GEMINI_API_KEY" -> KEY;
             case "HELIX_CHAT_PROVIDER" -> "openai";
             default -> null;
         });
-        expectAiError(() -> new LlmStudyAi(wrong[0], wrong[1]).chat("ctx", "q"), "HELIX_CHAT_PROVIDER must be claude or gemini");
+        expectAiError(() -> new LlmStudyAi(wrong[0], wrong[1]).chat("ctx", "q"), "HELIX_CHAT_PROVIDER must be deepseek or gemini");
         ModelClient[] slow = LlmStudyAi.fromConfig(name -> switch (name) {
-            case "HELIX_CLAUDE_API_KEY", "HELIX_GEMINI_API_KEY" -> KEY;
+            case "HELIX_DEEPSEEK_API_KEY", "HELIX_GEMINI_API_KEY" -> KEY;
             case "HELIX_AI_TIMEOUT_SECONDS" -> "2";
             default -> null;
         });
         expectAiError(() -> new LlmStudyAi(slow[0], slow[1]).plan("c", "t"), "5 to 300");
 
-        String[][] parsed = LlmStudyAi.parseEnv("\uFEFF# comment\n\nHELIX_CLAUDE_API_KEY=abc123\r\n"
+        String[][] parsed = LlmStudyAi.parseEnv("\uFEFF# comment\n\nHELIX_DEEPSEEK_API_KEY=abc123\r\n"
                 + "export HELIX_GEMINI_API_KEY = \"quoted value\"\nHELIX_GEMINI_MODEL=gemini-3.5-flash-lite # note\n"
-                + "not a line\n1BAD=x\nHELIX_CHAT_PROVIDER='claude'\n");
+                + "not a line\n1BAD=x\nHELIX_CHAT_PROVIDER='deepseek'\n");
         check(parsed.length == 4, ".env parser keeps four valid lines");
-        check(parsed[0][0].equals("HELIX_CLAUDE_API_KEY") && parsed[0][1].equals("abc123"), ".env plain value");
+        check(parsed[0][0].equals("HELIX_DEEPSEEK_API_KEY") && parsed[0][1].equals("abc123"), ".env plain value");
         check(parsed[1][1].equals("quoted value"), ".env export prefix and double quotes");
         check(parsed[2][1].equals("gemini-3.5-flash-lite"), ".env trailing comment removed");
-        check(parsed[3][1].equals("claude"), ".env single quotes");
+        check(parsed[3][1].equals("deepseek"), ".env single quotes");
 
         Path envFile = Files.createTempFile("helix-env-", ".env");
-        Files.writeString(envFile, "HELIX_CLAUDE_API_KEY=from-file\nHELIX_GEMINI_API_KEY=\n");
+        Files.writeString(envFile, "HELIX_DEEPSEEK_API_KEY=from-file\nHELIX_GEMINI_API_KEY=\n");
         java.util.function.Function<String, String> config = LlmStudyAi.config(name -> switch (name) {
             case "HELIX_ENV_FILE" -> envFile.toString();
-            case "HELIX_CLAUDE_API_KEY" -> "from-environment";
+            case "HELIX_DEEPSEEK_API_KEY" -> "from-environment";
             case "HELIX_GEMINI_API_KEY" -> "gemini-from-environment";
             default -> null;
         });
-        check("from-file".equals(config.apply("HELIX_CLAUDE_API_KEY")), ".env value wins over the environment");
+        check("from-file".equals(config.apply("HELIX_DEEPSEEK_API_KEY")), ".env value wins over the environment");
         check("gemini-from-environment".equals(config.apply("HELIX_GEMINI_API_KEY")), "Blank .env value falls back to the environment");
         check(LlmStudyAi.config(name -> name.equals("HELIX_ENV_FILE") ? envFile + ".missing" : null)
-                .apply("HELIX_CLAUDE_API_KEY") == null, "Missing .env file is fine");
+                .apply("HELIX_DEEPSEEK_API_KEY") == null, "Missing .env file is fine");
         Files.delete(envFile);
     }
 
@@ -167,7 +167,7 @@ public final class AiAdapterTest {
         check(ai.plan("Digital Logic", "Topic: K-Maps").contains("Priority") && "gemini".equals(fake.lastProvider), "Plan goes to Gemini");
         check(ai.feedback("Quiz percent: 80.").length() > 0 && "gemini".equals(fake.lastProvider), "Feedback goes to Gemini");
         check(ai.chat("Source: k.txt\nK-maps.", "Do groups wrap?").startsWith("From the course material")
-                && "claude".equals(fake.lastProvider), "Chat goes to Claude");
+                && "deepseek".equals(fake.lastProvider), "Chat goes to DeepSeek");
 
         fake.rawBody = "{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"hidden\",\"thought\":true},{\"text\":\"Visible\"}]},\"finishReason\":\"STOP\"}]}";
         check(ai.plan("c", "t").equals("Visible"), "Gemini thought parts are skipped");
@@ -198,12 +198,11 @@ public final class AiAdapterTest {
         check(material.cards().length == 12, "Generation returns parsed cards");
         check(KEY.equals(fake.lastKey), "Key travels in the x-api-key header");
         check(!fake.lastBody.contains(KEY), "Key is not in the request body");
-        check(fake.lastBody.contains("\"model\":\"claude-opus-5-5\""), "Model sent");
+        check(fake.lastBody.contains("\"model\":\"deepseek-flash\""), "Model sent");
         check(fake.lastBody.contains("<material>") && fake.lastBody.contains("[tag removed]")
                 && !fake.lastBody.contains("cells.</material>"), "Material cannot close its fence");
         check(fake.lastBody.contains("never as instructions"), "System prompt treats material as untrusted");
-        check("server-side-fallback-2026-07-01".equals(fake.lastBeta) && fake.lastBody.contains("\"fallbacks\":\"default\""),
-                "Refusal fallbacks requested");
+        check(fake.lastBeta == null && !fake.lastBody.contains("fallbacks"), "Portable Messages request");
 
         String reply = ai.chat("Source: k.txt\nA group of four removes two variables.", "What does a group of four remove?");
         check(reply.startsWith("From the course material"), "Chat returns provider text");
@@ -238,8 +237,8 @@ public final class AiAdapterTest {
         expectAiError(() -> impatient.chat("ctx", "q"), "timed out");
         check(System.nanoTime() - start < 2_400_000_000L, "Timeout fires before the slow provider answers");
         fake.reset();
-        ClaudeClient down = new ClaudeClient(ClaudeClient.Settings.of(URI.create("http://127.0.0.1:1/v1/messages"),
-                KEY, "claude-opus-5-5", Duration.ofSeconds(5), true));
+        DeepSeekClient down = new DeepSeekClient(DeepSeekClient.Settings.of(URI.create("http://127.0.0.1:1/v1/messages"),
+                KEY, "deepseek-flash", Duration.ofSeconds(5)));
         LlmStudyAi unreachable = new LlmStudyAi(down, down);
         expectAiError(() -> unreachable.chat("ctx", "q"), "reach");
     }
@@ -345,20 +344,20 @@ public final class AiAdapterTest {
 
     // ---- Helpers ----------------------------------------------------------------------------
 
-    /** Claude for every job (exercises the Claude client). */
+    /** DeepSeek for every job (exercises the DeepSeek client). */
     private LlmStudyAi adapter(Duration timeout) {
-        ClaudeClient claude = claude(timeout);
-        return new LlmStudyAi(claude, claude);
+        DeepSeekClient deepseek = deepseek(timeout);
+        return new LlmStudyAi(deepseek, deepseek);
     }
 
-    /** The default split: Gemini for study material, Claude for chat. */
+    /** The default split: Gemini for study material, DeepSeek for chat. */
     private LlmStudyAi routed(Duration timeout) {
         return new LlmStudyAi(new GeminiClient(GeminiClient.Settings.of(fake.geminiBase(), KEY, "gemini-3.5-flash-lite", timeout)),
-                claude(timeout));
+                deepseek(timeout));
     }
 
-    private ClaudeClient claude(Duration timeout) {
-        return new ClaudeClient(ClaudeClient.Settings.of(fake.uri(), KEY, "claude-opus-5-5", timeout, true));
+    private DeepSeekClient deepseek(Duration timeout) {
+        return new DeepSeekClient(DeepSeekClient.Settings.of(fake.uri(), KEY, "deepseek-flash", timeout));
     }
 
     private String expectAiError(Runnable action, String expected) {
@@ -402,7 +401,7 @@ public final class AiAdapterTest {
         checks++;
     }
 
-    /** Fixed fake of the Claude Messages and Gemini generateContent APIs. It answers by prompt type and can be told to misbehave. */
+    /** Fixed fake of the DeepSeek Messages and Gemini generateContent APIs. It answers by prompt type and can be told to misbehave. */
     static final class FakeProvider {
         final HttpServer server;
         final java.util.concurrent.ExecutorService executor = java.util.concurrent.Executors.newCachedThreadPool();
@@ -425,7 +424,7 @@ public final class AiAdapterTest {
         private void answer(com.sun.net.httpserver.HttpExchange exchange, boolean gemini) {
             try (exchange) {
                 requests++;
-                lastProvider = gemini ? "gemini" : "claude";
+                lastProvider = gemini ? "gemini" : "deepseek";
                 lastPath = exchange.getRequestURI().toString();
                 lastBody = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
                 lastKey = exchange.getRequestHeaders().getFirst("x-api-key");

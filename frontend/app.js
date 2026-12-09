@@ -56,6 +56,7 @@ function clearSession() {
   clearAttempt(); sessionStorage.removeItem("arc-token");
 }
 let revision = 0;
+let afterLogin = "courses";
 const el = (tag, text, className) => {
   const node = document.createElement(tag);
   if (text != null) node.textContent = text;
@@ -160,6 +161,17 @@ async function render() {
   const version = ++revision;
   const page = location.hash.slice(1) || "home";
   document.querySelectorAll(".screen").forEach(s => s.style.display = "none");
+  const screen=document.querySelector(page==="home" ? "#home" : "#workspace");
+  if(!matchMedia("(prefers-reduced-motion: reduce)").matches){
+    screen.animate([{opacity:0,transform:"translateY(7px)"},{opacity:1,transform:"translateY(0)"}],{duration:220,easing:"ease-out"});
+  }
+  updateAccount();
+  if(token && !user){
+    const identity=await api("me");
+    if(version!==revision)return;
+    user=identity; updateAccount();
+  }
+  if(user && page==="login"){go("courses");return;}
   if (page === "home") { document.querySelector("#home").style.display = "block"; return; }
   document.querySelector("#workspace").style.display = "block";
   content.replaceChildren(); nav.replaceChildren(); status.textContent = "";
@@ -185,13 +197,13 @@ async function render() {
       }
       const identity = await api("login",data);
       clearSession(); token=identity.token; user=identity; sessionStorage.setItem("arc-token",token);
-      go("courses");
+      go(afterLogin==="chat" && user.accountType!=="TEACHER_ORG"?"chat":"courses"); afterLogin="courses";
     });
     link(signup ? "Sign in" : "Create personal account",signup ? "login" : "register");
     if (signup) content.append(el("p","Organisation accounts are provided by your organisation."));
     return;
   }
-  if (!token) { go("login"); return; }
+  if (!token) { afterLogin=page==="chat"?"chat":"courses"; go("login"); return; }
   if (!user) user = await api("me");
   if (version !== revision) return;
   link("Courses","courses"); if(user.accountType !== "TEACHER_ORG") link("Progress","results");
@@ -208,9 +220,35 @@ async function render() {
   }
   if (["courses","teacher","student"].includes(page)) {
     title.textContent = user.name + "’s workspace";
-    if(user.canCreateCourse) form("Create course",f=>field(f,"Course name","name"),"Create",async d=>{await api("courses/create",d);await render();});
+
     const rows=await get("courses");
     if(!rows)return;
+    if(user.canCreateCourse){
+      const controls=panel("Manage courses");
+      const name=field(controls,"New course name","name");
+      const select=field(controls,"Course to delete","deleteCourse","text",rows.map(c=>[c.id,c.name]));
+      const actions=el("div",null,"actions");controls.append(actions);
+      const note=el("p");note.setAttribute("role","status");
+      const add=button("Add course",async()=>{
+        const limit="The maximum course limit is 6. Please delete a course first to add another one.";
+        function warn(){
+          note.textContent=limit;
+          if(!matchMedia("(prefers-reduced-motion: reduce)").matches)
+            add.animate([0,-4,4,-3,3,0].map(x=>({transform:"translateX("+x+"px)"})),{duration:270});
+        }
+        if(rows.length>=6){warn();return;}
+        if(!name.reportValidity())return;
+        try{await api("courses/create",{name:name.value});}catch(e){if(e.status===409){warn();return;}throw e;}
+        await render();
+      },actions);
+      const del=button("Delete course",async()=>{
+        if(!confirm("Delete "+select.selectedOptions[0].text+" from the workspace?"))return;
+        await api("courses/delete",{courseId:select.value});
+        if(course && String(course.id)===select.value){course=null;topic=null;}
+        await render();
+      },actions);
+      select.disabled=del.disabled=!rows.length;controls.append(note);
+    }else panel("Course access","Only teachers can add courses for student accounts.");
     if(!rows.length)panel("Your courses","No courses available yet.");
     for(const c of rows)button(c.name,()=>{course=c;topic=null;go("topics");},panel(c.name));
     return;
@@ -220,6 +258,21 @@ async function render() {
     const rows=await get("progress"); if(rows)table(rows); return;
   }
   if(page==="quiz" && attempt){await nextQuestion();return;}
+  if(page==="chat"){
+    if(user.accountType==="TEACHER_ORG"){go("courses");return;}
+    const courses=await get("courses");if(!courses)return;
+    if(!courses.length){panel("AI Tutor","Add a course with study material to start chatting.");return;}
+    course=courses.find(c=>c.id===course?.id)||courses[0];
+    const picker=panel("Tutor sources");
+    const choice=field(picker,"Course","course","text",courses.map(c=>[c.id,c.name]));
+    choice.value=course.id;
+    choice.onchange=()=>{course=courses.find(c=>String(c.id)===choice.value);topic=null;refresh();};
+    const topics=await get("topics",{courseId:course.id});if(!topics)return;
+    topic=topics.find(t=>t.id===topic?.id)||null;
+    const scope=field(picker,"Use material from","topic","text",[["","All course topics"],...topics.map(t=>[t.id,t.name])]);
+    scope.value=topic?.id||"";
+    scope.onchange=()=>{topic=topics.find(t=>String(t.id)===scope.value)||null;refresh();};
+  }
   if(!course){go("courses");return;}
   content.append(el("p",course.name,"kicker"));
   if(page==="topics"){
@@ -337,6 +390,15 @@ async function nextQuestion(){
       }
     }catch(error){status.textContent=error.message;submit.disabled=false;}
   };
+}
+function updateAccount(){
+  const account=document.querySelector("#account-link");
+  account.href=user?"#courses":"#login";
+  account.textContent=user?"":"Sign in";
+  account.classList.toggle("profile",Boolean(user));
+  account.setAttribute("aria-label",user?"Open profile for "+user.name:"Sign in");
+  account.title=user?user.name:"Sign in";
+  document.querySelector("#arc-chatbot").hidden=user?.accountType==="TEACHER_ORG";
 }
 function refresh(){render().catch(e=>{status.textContent=e.message;});}
 window.addEventListener("hashchange",refresh);

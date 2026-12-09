@@ -93,6 +93,7 @@ public final class Main {
             case "GET /api/me" -> AuthService.identity(user, null);
             case "POST /api/logout" -> { auth.logout(token); yield OK; }
             case "GET /api/courses" -> study.courses(user);
+            case "POST /api/courses/delete" -> study.deleteCourse(user, params.id("courseId", false));
             case "POST /api/courses/create" -> study.createCourse(user, params.get("name"));
             case "GET /api/topics" -> study.topics(user, params.id("courseId", false));
             case "POST /api/topics/create" -> study.createTopic(user, params.id("courseId", false), params.get("name"));

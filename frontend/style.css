@@ -347,3 +347,12 @@ header, input, select, textarea { background: var(--surface); }
 table{width:100%;border-collapse:collapse}
 th,td{text-align:left;padding:12px;border-bottom:1px solid var(--line)}
 button{cursor:pointer}
+
+#account-link.profile{width:42px;height:42px;padding:0;border-radius:50%;position:relative;background:var(--mint);color:var(--green);border:1px solid currentColor}
+.profile::before,.profile::after{content:"";position:absolute;left:50%;transform:translateX(-50%);background:currentColor}
+.profile::before{width:12px;height:12px;top:6px;border-radius:50%}
+.profile::after{width:23px;height:13px;bottom:6px;border-radius:14px 14px 7px 7px}
+
+.arc-chatbot{padding:.65rem 1rem;min-height:42px;gap:.5rem;background:var(--green);color:var(--button-text);font-weight:650;border-color:transparent}
+.arc-chatbot[hidden]{display:none}
+.tutor-glyph{font-size:1.1em}

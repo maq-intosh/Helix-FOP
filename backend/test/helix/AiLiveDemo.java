@@ -2,7 +2,7 @@ package helix;
 
 /**
  * Calls the real provider once per AI feature with the seeded demo material and prints each input and
- * output, for the report. Reads both keys from .env (HELIX_GEMINI_API_KEY for AI #1, HELIX_CLAUDE_API_KEY
+ * output, for the report. Reads both keys from .env (HELIX_GEMINI_API_KEY for AI #1, HELIX_DEEPSEEK_API_KEY
  * for AI #2); it spends a few cents of API credit.
  * Run: java -cp out helix.AiLiveDemo
  */

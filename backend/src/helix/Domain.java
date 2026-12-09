@@ -26,6 +26,7 @@ abstract class User {
 final class Teacher extends User {
     Teacher(int id, int orgId, String email, String name, String hash) { super(id, orgId, email, name, hash); }
     Role role() { return Role.TEACHER_ORG; }
+    boolean canCreateCourse() { return true; }
     boolean sees(Course course, Data data) { return canEdit(course); }
 }
 
@@ -56,7 +57,9 @@ final class PersonalStudent extends Student {
 
 record Organization(int id, String domain, String name) {}
 record Enrollment(int studentId, int courseId) {}
-record Course(int id, int ownerId, int orgId, String name) {}
+record Course(int id, int ownerId, int orgId, String name, boolean archived) {
+    Course(int id, int ownerId, int orgId, String name) { this(id, ownerId, orgId, name, false); }
+}
 record Topic(int id, int courseId, String name) {}
 record Document(int id, int topicId, int uploaderId, String filename, Extraction status, String text) {}
 record Card(int topicId, int ownerId, String front, String back) {}

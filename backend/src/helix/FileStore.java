@@ -64,7 +64,7 @@ final class FileStore {
         }
         for (int i = 0; i < data.courses.size(); i++) {
             Course x = data.courses.get(i);
-            row(out, "COURSE", x.id(), x.ownerId(), x.orgId(), enc(x.name()));
+            row(out, "COURSE", x.id(), x.ownerId(), x.orgId(), enc(x.name()), x.archived());
         }
         for (int i = 0; i < data.enrollments.size(); i++) {
             Enrollment x = data.enrollments.get(i);
@@ -118,7 +118,7 @@ final class FileStore {
                 };
                 data.users.add(user);
             }
-            case "COURSE" -> data.courses.add(new Course(num(c, 1), num(c, 2), num(c, 3), dec(c[4])));
+            case "COURSE" -> data.courses.add(new Course(num(c, 1), num(c, 2), num(c, 3), dec(c[4]), c.length > 5 && Boolean.parseBoolean(c[5])));
             case "ENROL" -> data.enrollments.add(new Enrollment(num(c, 1), num(c, 2)));
             case "TOPIC" -> data.topics.add(new Topic(num(c, 1), num(c, 2), dec(c[3])));
             case "DOC" -> data.documents.add(new Document(num(c, 1), num(c, 2), num(c, 3),

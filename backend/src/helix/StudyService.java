@@ -27,7 +27,7 @@ final class StudyService {
     Course course(User user, int courseId) {
         for (int i = 0; i < data().courses.size(); i++) {
             Course course = data().courses.get(i);
-            if (course.id() != courseId) continue;
+            if (course.archived() || course.id() != courseId) continue;
             if (!user.sees(course, data())) throw new AccessDeniedException();
             return course;
         }
@@ -49,7 +49,7 @@ final class StudyService {
         StringBuilder reply = new StringBuilder("[");
         for (int i = 0; i < data().courses.size(); i++) {
             Course course = data().courses.get(i);
-            if (user.sees(course, data())) Json.add(reply, courseJson(user, course));
+            if (!course.archived() && user.sees(course, data())) Json.add(reply, courseJson(user, course));
         }
         return reply.append(']').toString();
     }
@@ -57,11 +57,30 @@ final class StudyService {
     String createCourse(User user, String name) {
         if (!user.canCreateCourse()) throw new AccessDeniedException();
         name = required(name, "Course name", 120);
+        int owned = 0;
+        for (int i = 0; i < data().courses.size(); i++) {
+            Course existing = data().courses.get(i);
+            if (!existing.archived() && existing.ownerId() == user.id) owned++;
+        }
+        if (owned >= 6) throw new ApiException(409, "The maximum course limit is 6. Please delete a course first.");
         data().courses.requireRoom(1);
         Course course = new Course(data().id(), user.id, user.orgId, name);
         data().courses.add(course);
         store.save();
         return courseJson(user, course);
+    }
+
+    String deleteCourse(User user, int id) {
+        Course course = course(user, id);
+        if (!user.canCreateCourse() || !user.canEdit(course)) throw new AccessDeniedException();
+        for (int i = 0; i < data().courses.size(); i++) {
+            if (data().courses.get(i).id() == id) {
+                data().courses.set(i, new Course(id, user.id, course.orgId(), course.name(), true));
+                break;
+            }
+        }
+        store.save();
+        return "{\"ok\":true}";
     }
 
     String topics(User user, int courseId) {

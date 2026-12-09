@@ -1,6 +1,6 @@
 # Helix AI adapter (`helix.LlmStudyAi`)
 
-This is the server-side implementation of the core's `StudyAi` interface. It routes AI #1 (study material) to Google Gemini and AI #2 (course chat) to Claude by default, calling both with `java.net.http.HttpClient`. It uses only the standard library, and its records are stored in plain arrays with counters.
+This is the server-side implementation of the core's `StudyAi` interface. It routes AI #1 (study material) to Google Gemini and AI #2 (course chat) to DeepSeek by default, calling both with `java.net.http.HttpClient`. It uses only the standard library, and its records are stored in plain arrays with counters.
 
 ## Files
 
@@ -8,11 +8,11 @@ This is the server-side implementation of the core's `StudyAi` interface. It rou
 |---|---|
 | `src/helix/LlmStudyAi.java` | The adapter: prompts, per-job routing, `.env` loading |
 | `src/helix/ModelClient.java` | Provider interface plus shared HTTP call and error mapping |
-| `src/helix/ClaudeClient.java` | Claude Messages API client |
+| `src/helix/DeepSeekClient.java` | DeepSeek Messages API client |
 | `src/helix/GeminiClient.java` | Gemini `generateContent` client |
 | `src/helix/StudyMaterialParser.java` | Parses and validates the `CARD` / `MC` / `TF` line protocol |
 | `src/helix/ProviderJson.java` | Small JSON reader for the provider reply |
-| `test/helix/AiAdapterTest.java` | Tests with fixed fake Claude and Gemini providers on loopback; no key or network needed |
+| `test/helix/AiAdapterTest.java` | Tests with fixed fake DeepSeek and Gemini providers on loopback; no key or network needed |
 | `test/helix/AiLiveDemo.java` | One real call per feature, to collect example input/output for the report |
 | `test/helix/FakeAiDevServer.java` | Runs the real core, adapter and frontend against the canned fake provider, for local demos without a key |
 
@@ -44,16 +44,15 @@ The server reads `.env` from the folder it is started in (or the file named by `
 | Variable | Default | Notes |
 |---|---|---|
 | `HELIX_AI_ADAPTER` | none | Environment only. Set to `helix.LlmStudyAi` to enable AI (the start script does this) |
-| `HELIX_CLAUDE_API_KEY` | none | Claude key, sent only in the `x-api-key` header |
+| `HELIX_DEEPSEEK_API_KEY` | none | DeepSeek key, sent only in the `x-api-key` header |
 | `HELIX_GEMINI_API_KEY` | none | Gemini key, sent only in the `x-goog-api-key` header (never in the URL) |
-| `HELIX_CHAT_PROVIDER` | `claude` | Who answers AI #2 chat: `claude` or `gemini` |
-| `HELIX_STUDY_PROVIDER` | `gemini` | Who does AI #1 (cards, questions, plan, feedback): `claude` or `gemini` |
-| `HELIX_CLAUDE_MODEL` | `claude-haiku-5-5` | |
+| `HELIX_CHAT_PROVIDER` | `deepseek` | Who answers AI #2 chat: `deepseek` or `gemini` |
+| `HELIX_STUDY_PROVIDER` | `gemini` | Who does AI #1 (cards, questions, plan, feedback): `deepseek` or `gemini` |
+| `HELIX_DEEPSEEK_MODEL` | `deepseek-flash` | |
 | `HELIX_GEMINI_MODEL` | `gemini-3.5-flash-lite` | Check the current model list in Google AI Studio |
 | `HELIX_AI_TIMEOUT_SECONDS` | `90` | Allowed range 5–300. Quiz feedback is capped at 20 s so a finished quiz is not held up |
-| `HELIX_CLAUDE_API_URL` | `https://api.anthropic.com/v1/messages` | Must be https. Plain http only for loopback, which the tests use |
+| `HELIX_DEEPSEEK_API_URL` | `https://api.deepseek.com/anthropic/v1/messages` | Must be https. Plain http only for loopback, which the tests use |
 | `HELIX_GEMINI_API_URL` | `https://generativelanguage.googleapis.com/v1beta` | Same rule |
-| `HELIX_CLAUDE_FALLBACKS` | on | Server-side refusal fallbacks (only sent for models that support them). `off` disables |
 
 If a key is missing, the server still starts; only the jobs that use that provider return 503 with a clear message (for example, chat works while uploads save without generating cards). At startup the server logs which provider and model each job uses and whether it is ready, never the keys.
 
@@ -96,7 +95,7 @@ java -cp out helix.AiLiveDemo > ai-examples.txt
 
 ## Test coverage (`AiAdapterTest`, 129 checks)
 
-Parser rules and index mapping · `.env` parsing and precedence · default routing (Gemini study, Claude chat) and swapping · Gemini key header, model path, thought parts, safety blocks and errors · missing keys (no HTTP call made) · non-https endpoint · bad timeout setting · key only in the header · fence escaping · malformed, empty, refused and non-JSON replies · 401/429/500/529 without leaking provider detail · timeout · unreachable host · and, through the real `Main` routes: TXT upload → READY, MP4 → transcript → READY, plan, scoped chat, teacher-generated cards visible to an enrolled student, 503 on provider failure with cards and plan intact, upload still OK when AI fails, and generated cards, plan and documents reloaded after a restart without a provider.
+Parser rules and index mapping · `.env` parsing and precedence · default routing (Gemini study, DeepSeek chat) and swapping · Gemini key header, model path, thought parts, safety blocks and errors · missing keys (no HTTP call made) · non-https endpoint · bad timeout setting · key only in the header · fence escaping · malformed, empty, refused and non-JSON replies · 401/429/500/529 without leaking provider detail · timeout · unreachable host · and, through the real `Main` routes: TXT upload → READY, MP4 → transcript → READY, plan, scoped chat, teacher-generated cards visible to an enrolled student, 503 on provider failure with cards and plan intact, upload still OK when AI fails, and generated cards, plan and documents reloaded after a restart without a provider.
 
 ## Not covered by automated tests
 

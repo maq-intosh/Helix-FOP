@@ -12,7 +12,7 @@ import java.time.Duration;
 
 /** One AI provider: sends a system prompt and a user message, returns the reply text. */
 interface ModelClient {
-    /** Short provider name used in browser-safe error messages, e.g. "Claude" or "Gemini". */
+    /** Short provider name used in browser-safe error messages, e.g. "DeepSeek" or "Gemini". */
     String label();
 
     /** Default request timeout for this provider. */
