@@ -58,13 +58,14 @@ final class ProviderHttp {
                 payload = new String(bytes, StandardCharsets.UTF_8);
             }
         } catch (HttpTimeoutException timedOut) {
-            throw new AIServiceException(label + " timed out. Try again shortly.");
+            throw new ProviderTimeoutException(label + " timed out. Try again shortly.");
         } catch (IOException network) {
             throw new AIServiceException("Could not reach " + label + ".");
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
             throw new AIServiceException("The AI request was interrupted.");
         }
+        if (status == 408 || status == 504) throw new ProviderTimeoutException(statusMessage(label, status));
         if (status != 200) throw new AIServiceException(statusMessage(label, status));
         return payload;
     }

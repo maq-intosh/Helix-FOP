@@ -27,7 +27,7 @@ public final class Main {
     }
 
     public static void main(String[] args) throws IOException, ReflectiveOperationException {
-        int port = args.length > 0 ? Integer.parseInt(args[0]) : 8080;
+        int port = args.length > 0 ? Integer.parseInt(args[0]) : 8081;
         Path data = Path.of(args.length > 1 ? args[1] : "data");
         Path frontend = Path.of(args.length > 2 ? args[2] : "frontend");
         Main app = new Main(data, frontend, provider());
@@ -43,7 +43,7 @@ public final class Main {
     }
 
     private static StudyAi provider() throws ReflectiveOperationException {
-        String name = System.getenv("HELIX_AI_ADAPTER");
+        String name = LlmStudyAi.config(System::getenv).apply("HELIX_AI_ADAPTER");
         if (name == null || name.isBlank()) return null;
         return Class.forName(name).asSubclass(StudyAi.class).getConstructor().newInstance();
     }

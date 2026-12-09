@@ -36,3 +36,11 @@ data/
 .idea/
 *.iml
 .claude/
+
+*:Zone.Identifier
+
+/backend/out/
+
+/.env
+
+/out/

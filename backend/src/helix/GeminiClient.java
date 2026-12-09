@@ -12,7 +12,7 @@ import java.time.Duration;
  */
 final class GeminiClient implements ModelClient {
     static final String DEFAULT_BASE = "https://generativelanguage.googleapis.com/v1beta";
-    static final String DEFAULT_MODEL = "gemini-2.5-flash";
+    static final String DEFAULT_MODEL = "gemini-3.5-flash-lite";
     private static final int MAX_TOKENS = 16_000;
 
     record Settings(URI base, String apiKey, String model, Duration timeout, String problem) {

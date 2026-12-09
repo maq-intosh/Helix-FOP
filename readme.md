@@ -15,7 +15,7 @@ Helix uses two AIs: **Google Gemini** turns uploads into flashcards, quiz questi
 powershell -ExecutionPolicy Bypass -File .\start-real-ai.ps1
 ```
 
-3. Open http://127.0.0.1:8080. Press Ctrl+C in that window to stop.
+3. Open http://127.0.0.1:8081. Press Ctrl+C in that window to stop.
 
 Models and which AI does which job can be changed in `.env`. Data is saved in the `data` folder.
 
@@ -27,7 +27,7 @@ Demo accounts (password `HelixDemo42`): `teacher@demo.edu`, `student@demo.edu`, 
 javac -d out backend/src/helix/*.java backend/test/helix/*.java
 ```
 ```powershell
-java -cp out helix.FakeAiDevServer 8080 frontend
+java -cp out helix.FakeAiDevServer 8081 frontend
 ```
 
 This runs the app with canned AI replies for testing the wiring; the answers are not real.

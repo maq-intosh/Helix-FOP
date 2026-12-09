@@ -12,12 +12,12 @@ import java.time.Duration;
  */
 public final class FakeAiDevServer {
     public static void main(String[] args) throws Exception {
-        int port = args.length > 0 ? Integer.parseInt(args[0]) : 8080;
+        int port = args.length > 0 ? Integer.parseInt(args[0]) : 8081;
         Path frontend = Path.of(args.length > 1 ? args[1] : "frontend");
         AiAdapterTest.FakeProvider fake = new AiAdapterTest.FakeProvider();
         Duration timeout = Duration.ofSeconds(30);
         LlmStudyAi ai = new LlmStudyAi(
-                new GeminiClient(GeminiClient.Settings.of(fake.geminiBase(), "dev-fake-key", "gemini-2.5-flash", timeout)),
+                new GeminiClient(GeminiClient.Settings.of(fake.geminiBase(), "dev-fake-key", "gemini-3.5-flash-lite", timeout)),
                 new ClaudeClient(ClaudeClient.Settings.of(fake.uri(), "dev-fake-key", "claude-haiku-5-5", timeout, true)));
         Path data = Files.createTempDirectory("helix-dev-");
         new Main(data, frontend, ai).start(port);

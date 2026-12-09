@@ -49,7 +49,7 @@ The server reads `.env` from the folder it is started in (or the file named by `
 | `HELIX_CHAT_PROVIDER` | `claude` | Who answers AI #2 chat: `claude` or `gemini` |
 | `HELIX_STUDY_PROVIDER` | `gemini` | Who does AI #1 (cards, questions, plan, feedback): `claude` or `gemini` |
 | `HELIX_CLAUDE_MODEL` | `claude-haiku-5-5` | |
-| `HELIX_GEMINI_MODEL` | `gemini-2.5-flash` | Check the current model list in Google AI Studio |
+| `HELIX_GEMINI_MODEL` | `gemini-3.5-flash-lite` | Check the current model list in Google AI Studio |
 | `HELIX_AI_TIMEOUT_SECONDS` | `90` | Allowed range 5–300. Quiz feedback is capped at 20 s so a finished quiz is not held up |
 | `HELIX_CLAUDE_API_URL` | `https://api.anthropic.com/v1/messages` | Must be https. Plain http only for loopback, which the tests use |
 | `HELIX_GEMINI_API_URL` | `https://generativelanguage.googleapis.com/v1beta` | Same rule |
@@ -69,11 +69,11 @@ java -cp out helix.AiAdapterTest
 java -cp out helix.CoreDemo
 ```
 ```powershell
-$env:HELIX_AI_ADAPTER="helix.LlmStudyAi"; java -cp out helix.Main 8080 data frontend
+$env:HELIX_AI_ADAPTER="helix.LlmStudyAi"; java -cp out helix.Main 8081 data frontend
 ```
-To click through the whole app with canned AI replies (no key, nothing billed), then open http://127.0.0.1:8080:
+To click through the whole app with canned AI replies (no key, nothing billed), then open http://127.0.0.1:8081:
 ```powershell
-java -cp out helix.FakeAiDevServer 8080 frontend
+java -cp out helix.FakeAiDevServer 8081 frontend
 ```
 To collect the report examples (makes real, billed calls):
 ```powershell

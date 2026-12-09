@@ -10,7 +10,7 @@
   This script only checks that they are filled in; it never prints them.
 #>
 param(
-    [int]$Port = 8080
+    [int]$Port = 8081
 )
 
 $ErrorActionPreference = "Stop"

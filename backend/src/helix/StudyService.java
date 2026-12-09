@@ -4,7 +4,15 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+
 final class StudyService {
+    private static final String CHAT_BUSY = "The server is busy. Please try again.";
+    private final Semaphore chatSlots = new Semaphore(2);
     private static final int CONTEXT_LIMIT = 12_000;
     private final FileStore store;
     private final StudyAi ai;
@@ -280,8 +288,33 @@ final class StudyService {
         if (source.toString().isBlank()) {
             return "{\"reply\":\"Choose a topic with study material or add a readable document first.\"}";
         }
-        String response = aiCall(provider -> provider.chat(source.toString(), prompt));
+        String response = timedChat(source.toString(), prompt);
         return "{\"reply\":" + Json.quote(aiText(response)) + "}";
+    }
+
+    private String timedChat(String context, String prompt) {
+        if (!chatSlots.tryAcquire()) throw new ApiException(504, CHAT_BUSY);
+        FutureTask<String> task = new FutureTask<>(() -> aiCall(provider -> provider.chat(context, prompt)));
+        Thread worker = new Thread(() -> {
+            try { task.run(); }
+            finally { chatSlots.release(); }
+        }, "helix-course-chat");
+        worker.setDaemon(true);
+        worker.start();
+        try {
+            return task.get(15, TimeUnit.SECONDS);
+        } catch (TimeoutException timeout) {
+            task.cancel(true);
+            throw new ApiException(504, CHAT_BUSY);
+        } catch (InterruptedException interrupted) {
+            task.cancel(true);
+            Thread.currentThread().interrupt();
+            throw new ApiException(503, CHAT_BUSY);
+        } catch (ExecutionException failure) {
+            if (failure.getCause() instanceof ProviderTimeoutException) throw new ApiException(504, CHAT_BUSY);
+            if (failure.getCause() instanceof RuntimeException error) throw error;
+            throw new AIServiceException("Live AI is temporarily unavailable.");
+        }
     }
 
     String feedback(Result result) {

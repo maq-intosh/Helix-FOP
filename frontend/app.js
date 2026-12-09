@@ -74,7 +74,7 @@ function button(label, run, parent = content) {
   parent.append(b);
   return b;
 }
-async function api(path, data, raw) {
+async function api(path, data, raw, signal) {
   if (location.protocol === "file:") throw Error("Open Arc through the Java server to connect to your account.");
   const params = new URLSearchParams(data || {});
   if (token) params.set("token", token);
@@ -82,7 +82,7 @@ async function api(path, data, raw) {
   const [endpoint, query] = path.split("?");
   for (const [key, value] of new URLSearchParams(query)) params.set(key, value);
   let url = "/api/" + endpoint;
-  const options = {method: post ? "POST" : "GET"};
+  const options = {method: post ? "POST" : "GET", signal};
   if (raw !== undefined || !post) {
     url += "?" + params;
     if (raw !== undefined) options.body = raw;
@@ -257,8 +257,23 @@ async function render() {
     const messages=panel("Study companion","Ask about your selected course"+(topic?" and "+topic.name:"")+".");
     messages.setAttribute("role","log");
     form("Ask Arc",f=>field(f,"Your question","message","textarea"),"Send",async(d,f)=>{
-      const r=await api("chat",{...d,courseId:course.id,...(topic?{topicId:topic.id}:{})});
-      messages.append(el("p","You — "+d.message),el("p","Arc — "+r.reply));f.reset();
+      messages.append(el("p","You — "+d.message));
+      const reply=el("p","Arc is thinking…");
+      messages.append(reply);
+      const controller=new AbortController();
+      const deadline=setTimeout(()=>controller.abort(),15000);
+      try {
+        const r=await api("chat",{...d,courseId:course.id,...(topic?{topicId:topic.id}:{})},undefined,controller.signal);
+        reply.textContent="Arc — "+r.reply;
+        f.reset();
+      } catch(error) {
+        if(controller.signal.aborted || error.status===504){
+          reply.textContent="Arc — The server is busy. Please try again.";
+        } else {
+          reply.remove();
+          throw error;
+        }
+      } finally { clearTimeout(deadline); }
     });
   }else{
     if(!topic){go("topics");return;}
