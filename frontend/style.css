@@ -424,7 +424,7 @@ header .links>a[data-section]:hover,header .links>a[aria-current=page]{backgroun
 @media(prefers-reduced-motion:no-preference){dialog[open]{animation:appear-study .2s ease-out;}@keyframes appear-study{from{opacity:0;transform:translateY(.5rem);}to{opacity:1;transform:none;}}}
 
 html{scrollbar-gutter:stable}
-.footer-brand{display:inline-flex;align-items:center;gap:.65rem}.footer-logo{display:block;width:9rem;height:auto;border-radius:.35rem}
+.footer-brand{display:inline-flex;align-items:center;gap:.65rem}
 .about-copy{max-width:64ch;font-size:1.18rem;line-height:1.65}
 .profile-panel{right:0;max-width:calc(100vw - 2rem);transform-origin:top right;opacity:0;visibility:hidden;transform:translateX(.7rem) scaleX(.93);transition:transform .18s ease,opacity .18s ease,visibility 0s .18s}
 .profile[aria-expanded=true]+.profile-panel{visibility:visible;opacity:1;transform:none;transition-delay:0s}

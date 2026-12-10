@@ -151,6 +151,21 @@ function modal(title,kind="") {
   const alert=el("p",null,"modal-status");alert.setAttribute("role","status");d.append(alert);
   document.body.append(d);d.onclose=()=>d.remove();d.showModal();return d;
 }
+const durationNumber = new Intl.NumberFormat("en", {maximumFractionDigits: 2});
+function studyDuration(minutes) {
+  const short = minutes < 60;
+  const value = short ? minutes : minutes / 60;
+  const unit = short ? "minute" : "hour";
+  return durationNumber.format(value) + " " + unit + (value === 1 ? "" : "s");
+}
+function formatGuidanceDurations(text) {
+  const duration = /(?<![\w.])(?:(\d*\.?\d+)\s*(hours?|hrs?|h|minutes?|mins?)?\s*(?:–|-|\bto\b)\s*)?(\d*\.?\d+)[\s-]*(hours?|hrs?|h|minutes?|mins?)\b/gi;
+  const minutes = (number, unit) => Number(number) * (/^h/i.test(unit) ? 60 : 1);
+  return text.replace(duration, (_, first, firstUnit, last, unit) => {
+    const end = studyDuration(minutes(last, unit));
+    return first === undefined ? end : studyDuration(minutes(first, firstUnit || unit)) + "–" + end;
+  });
+}
 function creationDate(value){
   if(!value)return "Creation date unavailable";
   const date=new Date(value+"T00:00:00Z");
@@ -451,7 +466,7 @@ async function render() {
       const h=field(f,"Study hours per week","hours","number");h.min=.25;h.step=.25;h.max=168;
     },"Create plan",async d=>{await api("plans/create",d);await render();});
     for(const plan of plans){
-      const card=panel(plan.title,(plan.minutes/60)+" hours per week");
+      const card=panel(plan.title,studyDuration(plan.minutes)+" per week");
       button("Delete plan",async()=>{
         if(!confirm("Delete "+plan.title+"?"))return;
         await api("plans/delete",{planId:plan.id});await render();
@@ -460,11 +475,15 @@ async function render() {
       ["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"].forEach((day,index)=>{
         const column=el("section");column.append(el("strong",day));
         const sessions=plan.sessions.filter(s=>s.day===index);
-        for(const s of sessions)column.append(el("p",s.course+" · "+s.minutes+" min"));
+        if(sessions.length>1){
+          const total=sessions.reduce((sum,session)=>sum+session.minutes,0);
+          column.append(el("p",studyDuration(total)+" total"));
+        }
+        for(const s of sessions)column.append(el("p",s.course+" · "+studyDuration(s.minutes)));
         if(!sessions.length)column.append(el("p","Rest"));
         week.append(column);
       });
-      const notes=el("details");notes.append(el("summary","Study guidance"),el("p",plan.guidance));card.append(notes);
+      const notes=el("details");notes.append(el("summary","Study guidance"),el("p",formatGuidanceDurations(plan.guidance)));card.append(notes);
     }
     return;
   }

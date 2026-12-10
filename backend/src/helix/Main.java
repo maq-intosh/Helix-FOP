@@ -153,7 +153,6 @@ public final class Main {
             case "/app.js" -> { filename = "app.js"; contentType = "text/javascript"; }
             case "/practice.html" -> { filename = "practice.html"; contentType = "text/html"; }
             case "/practice.js" -> { filename = "practice.js"; contentType = "text/javascript"; }
-            case "/arc-logo.png" -> { filename = "arc-logo.png"; contentType = "image/png"; }
             case "/style.css" -> { filename = "style.css"; contentType = "text/css"; }
             default -> throw new MissingRecordException("Page");
         }
@@ -167,7 +166,7 @@ public final class Main {
     }
 
     private static void send(HttpExchange exchange, int status, String contentType, byte[] body) throws IOException {
-        exchange.getResponseHeaders().set("Content-Type", contentType.startsWith("text/") ? contentType + "; charset=utf-8" : contentType);
+        exchange.getResponseHeaders().set("Content-Type", contentType + "; charset=utf-8");
         exchange.getResponseHeaders().set("Cache-Control", "no-store");
         exchange.getResponseHeaders().set("Referrer-Policy", "no-referrer");
         exchange.getResponseHeaders().set("X-Content-Type-Options", "nosniff");

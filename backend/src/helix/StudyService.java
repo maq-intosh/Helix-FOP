@@ -362,6 +362,14 @@ final class StudyService {
         throw new MissingRecordException("Study plan");
     }
 
+    private static String durationLabel(int minutes) {
+        if (minutes < 60) return minutes + (minutes == 1 ? " minute" : " minutes");
+        String value = java.math.BigDecimal.valueOf(minutes)
+                .divide(java.math.BigDecimal.valueOf(60), 2, java.math.RoundingMode.HALF_UP)
+                .stripTrailingZeros().toPlainString();
+        return value + (minutes == 60 ? " hour" : " hours");
+    }
+
     String createWeeklyPlan(User user,String title,String hours) {
         student(user);
         title=required(title,"Plan title",120);
@@ -381,13 +389,13 @@ final class StudyService {
         if(count==0 || minutes<count) throw new InvalidInputException("Allow at least one minute per current course.");
         int slots=Math.max(count,Math.min(7,minutes));
         int[] durations = new int[slots];
-        StringBuilder context=new StringBuilder("Weekly budget: "+minutes+" minutes. Sessions in order:\n");
+        StringBuilder context=new StringBuilder("Weekly budget: "+durationLabel(minutes)+". Sessions in order:\n");
         for(int i=0;i<slots;i++) {
             int pos=i%count;
             int total=minutes/count+(pos<minutes%count?1:0);
             int times=1+(slots-1-pos)/count;
             durations[i]=total/times+(i/count<total%times?1:0);
-            context.append(i+1).append(". ").append(courses[pos].name()).append(", ").append(durations[i]).append(" minutes\n");
+            context.append(i+1).append(". ").append(courses[pos].name()).append(", ").append(durationLabel(durations[i])).append("\n");
         }
         String advice=aiText(aiCall(provider -> provider.weekly(context.toString())));
         int[] days=new int[slots];
