@@ -4,6 +4,18 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Arc Learning</title>
+  <script>
+    // Restore the palette before the stylesheet paints the first frame.
+    try {
+      const {accent, display} = JSON.parse(localStorage.getItem("arc-appearance") || "{}");
+      if (["forest","ocean","plum"].includes(accent)) document.documentElement.dataset.accent=accent;
+      if (["light","dark","system"].includes(display)) {
+        document.documentElement.dataset.display=display;
+        document.documentElement.dataset.mode=display==="system" ?
+          (matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light") : display;
+      }
+    } catch { /* Browser storage can be unavailable. */ }
+  </script>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>

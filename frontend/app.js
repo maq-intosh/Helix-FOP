@@ -1,18 +1,22 @@
-// Presentation preferences last for the current page visit.
 const root = document.documentElement;
 const mediaTheme = matchMedia("(prefers-color-scheme: dark)");
-function applyTheme() {
-  const choice = document.querySelector('input[name="display"]:checked').value;
-  root.dataset.mode = choice === "system" ? (mediaTheme.matches ? "dark" : "light") : choice;
+const accentInputs=document.querySelectorAll('input[name="accent"]');
+const displayInputs=document.querySelectorAll('input[name="display"]');
+function applyTheme(){
+  const accent=document.querySelector('input[name="accent"]:checked').value;
+  const display=document.querySelector('input[name="display"]:checked').value;
+  root.dataset.accent=accent;
+  root.dataset.display=display;
+  root.dataset.mode=display==="system"?(mediaTheme.matches?"dark":"light"):display;
+  try { localStorage.setItem("arc-appearance",JSON.stringify({accent,display})); } catch {}
 }
-for (const input of document.querySelectorAll('input[name="display"]')) input.onchange = applyTheme;
-mediaTheme.addEventListener("change", applyTheme);
-
-for (const radio of document.querySelectorAll('input[name="accent"]')) {
-  radio.addEventListener("change", () => {
-    root.dataset.accent = radio.value;
-  });
+for(const input of [...accentInputs,...displayInputs]){
+  const saved=input.name==="accent"?root.dataset.accent:root.dataset.display;
+  if(input.value===saved)input.checked=true;
+  input.onchange=applyTheme;
 }
+applyTheme();
+mediaTheme.addEventListener("change",applyTheme);
 
 const appearance = document.querySelector(".appearance");
 document.addEventListener("click", event => {
@@ -175,6 +179,19 @@ function sectionBox(title) {
   const heading=el("h2",title,"section-heading"), box=el("section",null,"panel topic-box");
   content.append(heading,box);return box;
 }
+// Existing AI-generated decks can contain TeX even when the lecture uses Unicode.
+const logicSymbols = Object.freeze({
+  rightarrow:"→", to:"→", longrightarrow:"→", implies:"⇒", Rightarrow:"⇒",
+  leftarrow:"←", leftrightarrow:"↔", longleftrightarrow:"↔", iff:"⇔", Leftrightarrow:"⇔",
+  neg:"¬", lnot:"¬", land:"∧", wedge:"∧", lor:"∨", vee:"∨", oplus:"⊕",
+  equiv:"≡", models:"⊨", vdash:"⊢", forall:"∀", exists:"∃", in:"∈",
+  top:"⊤", bot:"⊥", ne:"≠", neq:"≠", leq:"≤", geq:"≥"
+});
+function studyText(text) {
+  return text.replace(/\$\$([\s\S]*?)\$\$|\\\(([\s\S]*?)\\\)|\\\[([\s\S]*?)\\\]|\$(?!\s)([^$\n]+?)(?<!\s)\$/g,
+    (_, block, inline, display, single) => block ?? inline ?? display ?? single)
+    .replace(/\\([A-Za-z]+)/g,(command,name)=>Object.hasOwn(logicSymbols,name)?logicSymbols[name]:command);
+}
 function studyCards(cards,number) {
   const d=modal("Set "+number,"flash-window");let index=0, flipped=false;
   const face=el("button",null,"study-face"),count=el("p",null,"note"),actions=el("div",null,"actions");
@@ -184,7 +201,7 @@ function studyCards(cards,number) {
   button("Finish",()=>dismissStudy(d),actions);actions.append(next);
   function draw(){
     count.textContent="Card "+(index+1)+" of "+cards.length+" · "+index+" completed · "+(cards.length-index)+" remaining";
-    face.textContent=flipped?cards[index].back:cards[index].front;
+    face.textContent=studyText(flipped?cards[index].back:cards[index].front);
     face.setAttribute("aria-label",(flipped?"Answer: ":"Question: ")+face.textContent+". Flip card");
     prev.disabled=index===0;next.disabled=index===cards.length-1;
   }
@@ -209,8 +226,8 @@ function reviewQuiz(q,r) {
   const list=el("div",null,"review-list");d.append(list);
   for(const [index,item] of (r.review||[]).entries()){
     const row=el("article",null,"review-item "+(item.correct?"correct":"incorrect"));
-    row.append(el("small","Question "+(index+1)+" · "+(item.correct?"Correct":"Incorrect")),el("h3",item.prompt),el("p","Your answer: "+item.selected));
-    if(!item.correct)row.append(el("p","Correct answer: "+item.answer));list.append(row);
+    row.append(el("small","Question "+(index+1)+" · "+(item.correct?"Correct":"Incorrect")),el("h3",studyText(item.prompt)),el("p","Your answer: "+studyText(item.selected)));
+    if(!item.correct)row.append(el("p","Correct answer: "+studyText(item.answer)));list.append(row);
   }
 }
 function takeQuiz(q) {
@@ -227,7 +244,7 @@ function takeQuiz(q) {
     try{
       const current=await api("attempt/step",{attemptId:id,index:target,previous,choice:answers[previous]??-1});
       if(!d.open)return;d.classList.remove("quiz-intro");index=target;body.replaceChildren();
-      body.append(el("p","Question "+(index+1)+" of "+q.length,"note"),el("h3",current.prompt));
+      body.append(el("p","Question "+(index+1)+" of "+q.length,"note"),el("h3",studyText(current.prompt)));
       const group=el("fieldset");group.append(el("legend","Choose one answer"));body.append(group);
       const actions=el("div",null,"quiz-controls");body.append(actions);
       const prev=button("Previous",()=>move(index-1,answers[index]>=0?index:-1),actions);prev.hidden=index===0;
@@ -243,7 +260,7 @@ function takeQuiz(q) {
       current.options.forEach((option,i)=>{
         const label=el("label",null,"option"),radio=el("input");radio.type="radio";radio.name="option";
         radio.checked=answers[index]===i;radio.onchange=()=>{answers[index]=i;finish.hidden=answers.includes(-1);};
-        label.append(radio,document.createTextNode(option));group.append(label);
+        label.append(radio,document.createTextNode(studyText(option)));group.append(label);
       });
       if(!matchMedia("(prefers-reduced-motion: reduce)").matches)
         body.animate([{opacity:0,transform:"translateX("+((previous>target?-1:1)*10)+"px)"},{opacity:1,transform:"none"}],{duration:180});
@@ -510,10 +527,10 @@ async function render() {
     go(teacher?"quizzes":topic?"materials":"topics");
   }else if(page==="chat"){
     const shell=panel("Arc I");shell.classList.add("chat-shell");
-    const robot=el("span","🤖","arc-avatar");robot.setAttribute("aria-hidden","true");shell.querySelector("h2").prepend(robot);
+    const robot=el("img",null,"arc-avatar");robot.src="/robot.svg";robot.alt="";shell.querySelector("h2").prepend(robot);
     const messages=el("div",null,"chat-log");messages.setAttribute("role","log");shell.append(messages);
     function bubble(text,mine){
-      const message=el("p",text,"chat-bubble"+(mine?" mine":""));messages.append(message);
+      const message=el("p",mine?text:studyText(text),"chat-bubble"+(mine?" mine":""));messages.append(message);
       messages.scrollTop=messages.scrollHeight;return message;
     }
     const channel=user.email+"/"+course.id+"/"+(topic?.id||0);
@@ -534,7 +551,7 @@ async function render() {
       const deadline=setTimeout(()=>controller.abort(),15000);
       try {
         const r=await api("chat",{...d,courseId:course.id,...(topic?{topicId:topic.id}:{})},undefined,controller.signal);
-        reply.textContent=r.reply;
+        reply.textContent=studyText(r.reply);
         if(!matchMedia("(prefers-reduced-motion: reduce)").matches)
           reply.animate([{opacity:.25,transform:"translateY(4px)"},{opacity:1,transform:"none"}],{duration:260});history.push({text:r.reply,mine:false});messages.scrollTop=messages.scrollHeight;
       } catch(error) {
@@ -553,7 +570,7 @@ async function render() {
     const notes=sectionBox("Add notes");
     if(course.canEdit){
       const f=form("Upload notes",f=>{
-        f.append(el("p","Accepted files: TXT, DOCX, PPTX, PDF and MP4. Up to 10 MB. Arc sends PDF and MP4 files to Gemini to read the lesson.","note"));
+        f.append(el("p","Accepted files: TXT, DOCX, PPTX, PDF and MP4. Up to 10 MB.","note"));
         const input=field(f,"Choose a file","file","file");input.accept=".txt,.docx,.pptx,.pdf,.mp4";
         input.classList.add("file-input");
         const picker=el("span",null,"file-picker"), caption=el("span","No file chosen","note");
@@ -625,10 +642,10 @@ async function nextQuestion(){
   if(version !== revision) return;
   content.querySelectorAll(".quiz-question").forEach(node=>node.remove());
   const current=question;
-  const p=panel("Question",current.prompt);
+  const p=panel("Question",studyText(current.prompt));
   p.classList.add("quiz-question");
   const f=el("form");const group=el("fieldset");group.append(el("legend","Choose one answer"));
-  current.options.forEach((text,index)=>{const label=el("label",null,"option");const radio=el("input");radio.type="radio";radio.name="answer";radio.value=index;radio.required=true;label.append(radio,document.createTextNode(text));group.append(label);});
+  current.options.forEach((text,index)=>{const label=el("label",null,"option");const radio=el("input");radio.type="radio";radio.name="answer";radio.value=index;radio.required=true;label.append(radio,document.createTextNode(studyText(text)));group.append(label);});
   f.append(group);p.append(f);
   const submit=el("button","Submit answer","btn");submit.type="submit";f.append(submit);
   f.onsubmit=async e=>{
