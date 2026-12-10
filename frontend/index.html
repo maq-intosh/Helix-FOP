@@ -9,11 +9,16 @@
 <body>
   <header>
     <div class="wrap bar">
-      <a class="logo" href="#home" aria-label="Arc Learning home"><span class="mark" aria-hidden="true"></span>arc.</a>
+      <span class="logo" aria-label="Arc Learning"><span class="mark" aria-hidden="true"></span>arc.</span>
       <nav class="links" aria-label="Main navigation">
-        <a href="#courses">Courses</a>
-        <a href="#about">About</a>
-        <a class="btn" href="#login">Sign in</a>
+        <a href="#home" data-section="home">Home</a>
+        <a href="#courses" data-section="dashboard">Dashboard</a>
+        <a href="#about" data-section="about">About</a>
+        <a id="account-link" class="btn" href="#login">Sign in</a>
+        <div id="profile-menu" hidden>
+          <button class="profile" type="button" aria-label="Account options" aria-expanded="false" aria-controls="account-panel" title="Account options"></button>
+          <div class="profile-panel" id="account-panel" inert><span id="profile-email"></span><button type="button" id="profile-logout">Sign out</button></div>
+        </div>
         <details class="appearance">
   <summary class="theme-trigger" aria-label="Appearance settings" title="Appearance settings">
     <span class="split-disc" aria-hidden="true"></span>
@@ -41,36 +46,30 @@
       <div class="hero">
         <div>
           <span class="kicker">Arc Learning</span>
-          <h1>Miss a question.<br><em>Learn why.</em></h1>
-          <p>Bring your lesson notes, practise a tricky question, and revisit it with flashcards.</p>
-          <div class="actions">
-            <a class="btn" href="#teacher">Teacher workspace</a>
-            <a class="btn alt" href="#student">Student workspace</a>
-          </div>
+          <h1>Missed a lecture?<br><em>Don’t worry.</em></h1>
+          <p>Learning made easier with summarised lesson notes, flashcards and quizzes.</p>
         </div>
         <div class="studio">
-          <span>Computing mathematics</span>
+          <span>From your lecture notes</span>
           <div class="paper">
             <span class="kicker">Binary addition</span>
             <div class="binary">11 + 1 = ?</div>
             <span>Where does the carry go?</span>
           </div>
-          <a href="#cards">Open the flashcards →</a>
         </div>
       </div>
-      <a class="course-banner" href="#courses"><span><strong>Explore the course catalogue</strong><br>Find subjects to teach or study.</span><span aria-hidden="true">→</span></a>
       <h2>Inside the workspace</h2>
       <div class="grid">
-        <article class="card"><h3>Lesson library</h3><p>Prepare PDF, Word, or text notes for your class.</p><a href="#materials">Browse materials →</a></article>
+        <article class="card"><h3>Lesson library</h3><p>Prepare PDF, Word, or text notes for your class.</p><a href="#courses">Browse courses →</a></article>
         <article class="card"><h3>Flashcards</h3><p>Recall the answer before turning over a card.</p><a href="#cards">Study a deck →</a></article>
         <article class="card"><h3>Revision planner</h3><p>See how a missed topic can lead to your next practice question.</p><a href="#prediction">Revision planner →</a></article>
       </div>
     </section>
 
-<section class="screen" id="workspace"><nav id="workspace-nav" class="actions" aria-label="Workspace"></nav><p id="status" role="status" aria-live="polite"></p><div id="content"></div></section>
+<section class="screen" id="workspace"><nav id="workspace-nav" class="actions" aria-label="Workspace"></nav><div id="content"></div></section>
   </main>
   <footer><div class="wrap line">
-    <strong>Arc Learning</strong>
-    <nav class="links" aria-label="Footer"><a href="#home">Home</a><a href="#about">About</a><a href="#teacher">Teacher</a><a href="#student">Student</a></nav>
+    <strong class="footer-brand"><span class="logo" aria-hidden="true"><span class="mark" aria-hidden="true"></span>arc.</span><span>Arc Learning</span></strong>
+    <nav class="links" aria-label="Footer"><a href="#home">Home</a><a href="#about">About</a></nav>
   </div></footer>
-<button id="arc-chatbot" class="arc-chatbot" type="button">AI Tutor</button><script src="app.js"></script></body></html>
+<p id="status" role="status" aria-live="polite"></p><button id="arc-chatbot" class="arc-chatbot" type="button"><span aria-hidden="true" class="tutor-glyph">✦</span> AI Tutor</button><script src="app.js"></script></body></html>
