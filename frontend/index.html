@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Arc Learning</title>
+  <script>
+    // Restore the palette before the stylesheet paints the first frame.
+    try {
+      const {accent, display} = JSON.parse(localStorage.getItem("arc-appearance") || "{}");
+      if (["forest","ocean","plum"].includes(accent)) document.documentElement.dataset.accent=accent;
+      if (["light","dark","system"].includes(display)) {
+        document.documentElement.dataset.display=display;
+        document.documentElement.dataset.mode=display==="system" ?
+          (matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light") : display;
+      }
+    } catch { /* Browser storage can be unavailable. */ }
+  </script>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <div class="wrap bar">
+      <span class="logo" aria-label="Arc Learning"><span class="mark" aria-hidden="true"></span>arc.</span>
+      <nav class="links" aria-label="Main navigation">
+        <a href="#home" data-section="home">Home</a>
+        <a href="#courses" data-section="dashboard">Dashboard</a>
+        <a href="#about" data-section="about">About</a>
+        <a id="account-link" class="btn" href="#login">Sign in</a>
+        <div id="profile-menu" hidden>
+          <button class="profile" type="button" aria-label="Account options" aria-expanded="false" aria-controls="account-panel" title="Account options"></button>
+          <div class="profile-panel" id="account-panel" inert><span id="profile-email"></span><button type="button" id="profile-logout">Sign out</button></div>
+        </div>
+        <details class="appearance">
+  <summary class="theme-trigger" aria-label="Appearance settings" title="Appearance settings">
+    <span class="split-disc" aria-hidden="true"></span>
+  </summary>
+  <div class="appearance-panel">
+    <strong>Appearance</strong>
+    <fieldset class="theme-modes"><legend>Display</legend>
+      <label><input name="display" type="radio" value="light" checked><span>☀ Light</span></label>
+      <label><input name="display" type="radio" value="dark"><span>☾ Dark</span></label>
+      <label><input name="display" type="radio" value="system"><span>Auto</span></label>
+    </fieldset>
+    <fieldset class="swatches"><legend>Colour palette</legend>
+      <label><input type="radio" name="accent" value="forest" checked><span class="dot forest"></span>Forest</label>
+      <label><input type="radio" name="accent" value="ocean"><span class="dot ocean"></span>Ocean</label>
+      <label><input type="radio" name="accent" value="plum"><span class="dot plum"></span>Plum</label>
+    </fieldset>
+  </div>
+</details>
+
+      </nav>
+    </div>
+  </header>
+  <main class="wrap">
+    <section class="screen" id="home">
+      <div class="hero">
+        <div>
+          <span class="kicker">Arc Learning</span>
+          <h1>Missed a lecture?<br><em>Don’t worry.</em></h1>
+          <p>Learning made easier with summarised lesson notes, flashcards and quizzes.</p>
+        </div>
+        <div class="studio">
+          <span>From your lecture notes</span>
+          <div class="paper">
+            <span class="kicker">Binary addition</span>
+            <div class="binary">11 + 1 = ?</div>
+            <span>Where does the carry go?</span>
+          </div>
+        </div>
+      </div>
+      <h2>Inside the workspace</h2>
+      <div class="grid">
+        <article class="card"><h3>Lesson library</h3><p>Create courses and manage your learning materials.</p><a href="#courses">Browse courses →</a></article>
+        <article class="card"><h3>Flashcards</h3><p>Recall the answer before turning over a card.</p><a href="#cards">Study a deck →</a></article>
+        <article class="card"><h3>Revision planner</h3><p>Plan your week according to your learning goals.</p><a href="#prediction">Revision planner →</a></article>
+      </div>
+    </section>
+
+<section class="screen" id="workspace"><nav id="workspace-nav" class="actions" aria-label="Workspace"></nav><div id="content"></div></section>
+  </main>
+  <footer><div class="wrap line">
+    <strong class="footer-brand"><span class="logo" aria-hidden="true"><span class="mark" aria-hidden="true"></span>arc.</span><span>Arc Learning</span></strong>
+    <nav class="links" aria-label="Footer"><a href="#home">Home</a><a href="#about">About</a></nav>
+  </div></footer>
+<p id="status" role="status" aria-live="polite"></p><button id="arc-chatbot" class="arc-chatbot" type="button"><span aria-hidden="true" class="tutor-glyph">✦</span> AI Tutor</button><script src="app.js"></script></body></html>

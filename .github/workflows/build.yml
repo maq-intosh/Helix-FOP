@@ -1,0 +1,34 @@
+name: build
+
+on:
+  push:
+    branches: [bugs, main, ai]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Compile
+        run: javac -d out backend/src/helix/*.java backend/test/helix/*.java
+
+      - name: Run AI adapter tests
+        run: java -cp 'out:.:lib/*' helix.AiAdapterTest
+
+      - name: Run storage and application checks
+        run: |
+          java -cp 'out:.:lib/*' helix.CoreDemo
+          java -cp 'out:.:lib/*' helix.MigrationTest
