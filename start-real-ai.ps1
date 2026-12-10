@@ -37,9 +37,9 @@ $filled = $null
 # 2. Build the Java server.
 Write-Host "Building Helix..."
 New-Item -ItemType Directory -Force out | Out-Null
-& javac -nowarn -d out backend/src/helix/*.java backend/test/helix/*.java 2>$null
+& javac -nowarn -encoding UTF-8 -cp "lib/*" -d out backend/src/helix/*.java backend/test/helix/*.java
 if ($LASTEXITCODE -ne 0) {
-    Write-Host "Build failed. Run: javac -d out backend/src/helix/*.java backend/test/helix/*.java" -ForegroundColor Red
+    Write-Host 'Build failed. Rebuild with: javac -nowarn -encoding UTF-8 -cp "lib/*" -d out backend/src/helix/*.java backend/test/helix/*.java' -ForegroundColor Red
     exit 1
 }
 
@@ -48,4 +48,4 @@ $env:HELIX_AI_ADAPTER = "helix.LlmStudyAi"
 Write-Host ""
 Write-Host "Starting Helix with real AI. Open http://127.0.0.1:$Port  (Ctrl+C to stop)" -ForegroundColor Green
 Write-Host "Demo accounts: teacher@demo.edu / student@demo.edu / personal@example.com, password HelixDemo42"
-& java -cp out helix.Main $Port data frontend
+& java -cp "out;.;lib/*" helix.Main $Port data frontend
