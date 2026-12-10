@@ -1,13 +1,5 @@
 /* Arc Learning — offline presentation theme */
 :root {
-  --paper: #f8f6ec;
-  --green: #104f3e;
-  --forest: #0e3a31;
-  --ink: #183830;
-  --muted: #53685e;
-  --mint: #dcebd7;
-  --line: #c9d3c5;
-  --white: #fff;
   --round: 18px;
   font: 16px/1.55 "Segoe UI", Arial, sans-serif;
   color: var(--ink);
@@ -19,9 +11,9 @@ body { margin: 0; }
 a { color: var(--green); }
 button, input, select, textarea { font: inherit; }
 button, a, input, select, textarea, summary { touch-action: manipulation; }
-:focus-visible { outline: 3px solid #ad550e; outline-offset: 4px; }
+:focus-visible { outline: 3px solid var(--green); outline-offset: 4px; }
 .wrap { width: min(1120px, 90%); margin-inline: auto; }
-header { background: #fffef9; border-bottom: 1px solid var(--line); }
+header { background: var(--surface); border-bottom: 1px solid var(--line); }
 .bar, .links, .actions, .line {
   display: flex; align-items: center; flex-wrap: wrap; gap: 12px;
 }
@@ -42,7 +34,7 @@ a:hover, summary:hover { text-decoration: underline; }
 .btn:hover { background: var(--forest); color: white; }
 .btn.alt { color: var(--green); background: transparent; }
 .btn.alt:hover { background: var(--mint); }
-button:disabled { color: #42554c; background: #e5e8de; border-color: #bdc8ba; cursor: default; }
+button:disabled { color: var(--muted); background: var(--mint); border-color: var(--line); cursor: default; }
 main { min-height: 72vh; padding-bottom: 56px; }
 .screen { display: none; padding-top: 32px; }
 .screen:target, #home { display: block; }
@@ -58,7 +50,7 @@ p { margin: 10px 0 16px; max-width: 65ch; }
   padding: clamp(30px, 6vw, 82px) 0;
 }
 .hero h1 { font-size: clamp(55px, 6.3vw, 92px); }
-.hero em { color: #237451; font-weight: normal; }
+.hero em { color: var(--green); font-weight: normal; }
 .hero p { font-size: 19px; max-width: 40ch; margin-bottom: 26px; }
 .kicker, .tag { font-weight: 700; }
 .kicker { color: var(--muted); font-size: 12px; letter-spacing: .12em; text-transform: uppercase; }
@@ -70,8 +62,8 @@ p { margin: 10px 0 16px; max-width: 65ch; }
 }
 .paper {
   position: relative; margin: 18px 8px 26px; padding: 25px 20px;
-  border-radius: 10px; text-align: center; background: #fffcf0; color: var(--ink);
-  box-shadow: 5px 6px #bed6b5, 9px 12px #79a889; transform: rotate(-3deg);
+  border-radius: 10px; text-align: center; background: var(--surface); color: var(--ink);
+  box-shadow: 5px 6px var(--soft), 9px 12px var(--mid); transform: rotate(-3deg);
 }
 .binary { font: bold clamp(29px, 4vw, 56px)/1.3 Georgia,serif; margin: 12px 0; }
 .studio a { color: white; }
@@ -121,7 +113,7 @@ p { margin: 10px 0 16px; max-width: 65ch; }
 }
 label { display: block; font-weight: 650; margin: 12px 0; }
 input, select, textarea {
-  display: block; width: 100%; margin-top: 5px; padding: 11px; border: 1px solid #84998b;
+  display: block; width: 100%; margin-top: 5px; padding: 11px; border: 1px solid var(--line);
   border-radius: 8px; background: white; color: var(--ink);
 }
 textarea { min-height: 96px; resize: vertical; }
@@ -145,32 +137,52 @@ footer a { color: white; }
   .links a { font-size: 14px; }
 }
 
-/* Theme controls. The accent is independent of light/dark mode. */
+/* The five swatches stay constant; light and dark modes assign their UI roles. */
 :root {
-  --accent-light: #104f3e;
-  --accent-dark: #a5dfb3;
-  --tint-light: #dcebd7;
-  --tint-dark: #254635;
-  --deep: #0e3a31;
-  --green: var(--accent-light);
-  --mint: var(--tint-light);
-  --forest: var(--deep);
-  --button-text: white;
-  --surface: #fffef9;
+  --base: #dad7cd;
+  --soft: #a3b18a;
+  --mid: #588157;
+  --accent: #3a5a40;
+  --deep: #344e41;
 }
 :root[data-accent="ocean"] {
-  --accent-light: #145574; --accent-dark: #98daef; --tint-light: #dceff5;
-  --tint-dark: #213d50; --deep: #153b50;
+  --base: #cae9ff;
+  --soft: #bee9e8;
+  --mid: #62b6cb;
+  --accent: #5fa8d3;
+  --deep: #1b4965;
 }
 :root[data-accent="plum"] {
-  --accent-light: #693a67; --accent-dark: #efbdea; --tint-light: #f2e3ef;
-  --tint-dark: #463147; --deep: #41293d;
+  --base: #dac3e8;
+  --soft: #deaaff;
+  --mid: #a06cd5;
+  --accent: #815ac0;
+  --deep: #6247aa;
+}
+:root {
+  color-scheme: light;
+  --paper: var(--base);
+  --surface: color-mix(in srgb, var(--base) 48%, white);
+  --white: var(--surface);
+  --ink: color-mix(in srgb, var(--deep) 65%, black);
+  --muted: color-mix(in srgb, var(--deep) 85%, black);
+  --green: var(--deep);
+  --mint: color-mix(in srgb, var(--soft) 55%, var(--base));
+  --line: color-mix(in srgb, var(--mid) 60%, var(--base));
+  --forest: color-mix(in srgb, var(--accent) 25%, var(--ink));
+  --button-text: white;
 }
 :root[data-mode="dark"] {
   color-scheme: dark;
-  --paper: #171e1b; --surface: #202a25; --white: #202a25; --ink: #edf3eb;
-  --muted: #b3c3ba; --line: #4a5b51; --green: var(--accent-dark);
-  --mint: var(--tint-dark); --button-text: #10221b;
+  --paper: color-mix(in srgb, var(--deep) 32%, black);
+  --surface: color-mix(in srgb, var(--deep) 54%, black);
+  --ink: color-mix(in srgb, var(--base) 65%, white);
+  --muted: color-mix(in srgb, var(--soft) 78%, white);
+  --green: color-mix(in srgb, var(--soft) 70%, white);
+  --mint: color-mix(in srgb, var(--mid) 22%, var(--surface));
+  --line: color-mix(in srgb, var(--mid) 68%, var(--deep));
+  --forest: color-mix(in srgb, var(--accent) 35%, var(--paper));
+  --button-text: var(--paper);
 }
 header, input, select, textarea { background: var(--surface); }
 .btn, .links .btn { color: var(--button-text); }
@@ -178,8 +190,7 @@ header, input, select, textarea { background: var(--surface); }
 .btn:hover { color: white; }
 .btn.alt:hover { color: var(--green); }
 .hero em { color: var(--green); }
-.paper { color: #183830; box-shadow: 5px 6px #d0d8bc, 9px 12px #899e88; }
-.paper .kicker { color: #506456; }
+
 .appearance { border: 0; padding: 0; position: relative; }
 .appearance summary { padding: 6px; font-size: .95rem; }
 .appearance-panel {
@@ -221,7 +232,7 @@ header, input, select, textarea { background: var(--surface); }
   align-items: center;
   gap: 8px;
   padding: 5px 14px 5px 6px;
-  border: 1px solid #b8cfbf;
+  border: 1px solid var(--line);
   border-radius: 40px;
   background: var(--deep, #0e3a31);
   color: #fff;
@@ -248,7 +259,7 @@ header, input, select, textarea { background: var(--surface); }
   width: 23px;
   height: 16px;
   border-radius: 7px;
-  background: #f6f9ed;
+  background: var(--base);
   animation: bot-float 2.3s ease-in-out 2;
 }
 .bot-face::after {
@@ -256,12 +267,12 @@ header, input, select, textarea { background: var(--surface); }
   position: absolute;
   bottom: -3px;
   left: 5px;
-  border-top: 5px solid #f6f9ed;
+  border-top: 5px solid var(--base);
   border-right: 5px solid transparent;
 }
-.bot-face i { width: 3px; height: 5px; border-radius: 3px; background: #184433; animation: bot-blink 2.3s ease 2; }
-.bot-orbit { position: absolute; inset: 1px; border: 1px solid #d6efb864; border-radius: 50%; animation: bot-orbit 4s ease-in-out 1; }
-.bot-orbit::before { content: "✦"; position: absolute; top: -5px; left: 23px; color: #dffbb4; font: 15px/1 Georgia, serif; }
+.bot-face i { width: 3px; height: 5px; border-radius: 3px; background: var(--deep); animation: bot-blink 2.3s ease 2; }
+.bot-orbit { position: absolute; inset: 1px; border: 1px solid var(--line); border-radius: 50%; animation: bot-orbit 4s ease-in-out 1; }
+.bot-orbit::before { content: "✦"; position: absolute; top: -5px; left: 23px; color: var(--soft); font: 15px/1 Georgia, serif; }
 @keyframes bot-float { 50% { transform: translateY(-2px) rotate(-5deg); } }
 @keyframes bot-blink { 0%, 42%, 51%, 100% { transform: scaleY(1); } 46% { transform: scaleY(.15); } }
 @keyframes bot-orbit { from { transform: rotate(-110deg); } to { transform: rotate(0); } }
@@ -299,7 +310,7 @@ header, input, select, textarea { background: var(--surface); }
 .theme-modes label:has(:checked),.swatches label:has(:checked){background:var(--mint);border-color:var(--green)}
 .appearance-panel label:has(:focus-visible){outline:2px solid currentColor}
 .dot{display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:4px}
-.dot.forest{background:#29724d}.dot.ocean{background:#277699}.dot.plum{background:#99598e}
+.dot.forest{background:#588157}.dot.ocean{background:#62b6cb}.dot.plum{background:#a06cd5}
 .card,.studio{box-shadow:0 4px 20px #18383008}
 .card{border-top:3px solid var(--mint)}
 .arc-chatbot{cursor:pointer;transition:transform .2s}
