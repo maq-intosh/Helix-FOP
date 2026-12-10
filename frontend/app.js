@@ -142,6 +142,10 @@ function form(title, setup, label, submit) {
   content.append(f); return f;
 }
 function go(page) { location.hash = page; }
+function redirect(page) {
+  history.replaceState(null,"","#"+page);
+  return render();
+}
 function panel(title, text) {
   const p = el("article", null, "panel");
   p.append(el("h2", title));
@@ -327,7 +331,7 @@ async function render() {
     if(version!==revision)return;
     user=identity; updateAccount();
   }
-  if(user && page==="login"){go("courses");return;}
+  if(user && page==="login")return redirect("courses");
   if (page === "home") { document.title="Arc Learning"; return; }
   document.querySelector("#workspace").style.display = "block";
   content.before(nav); content.replaceChildren(); nav.replaceChildren(); status.textContent = "";
@@ -337,9 +341,11 @@ async function render() {
   const link = (label, target) => { const a = el("a",label,"btn alt"); a.href="#"+target; nav.append(a); };
 
   if (page === "about") { title.textContent="About"; document.title="About · Arc Learning"; content.append(el("p","Arc Learning helps students catch up on missed lectures and practise at their own pace. Teachers share course notes and quizzes. Learners can turn those notes into flashcards, build a weekly study plan, and ask Arc I to explain a difficult idea.","about-copy")); return; }
-  if (["login","register","verify"].includes(page)) {
-    if (page==="login" && afterLogin==="chat") notice("Please sign in to use the AI Tutor.");
-    const signup = page !== "login";
+  const gated = !token && !["login","register","verify"].includes(page);
+  if (gated || ["login","register","verify"].includes(page)) {
+    if(gated) afterLogin=page;
+    if ((gated || page==="login") && afterLogin==="chat") notice("Please sign in to use the AI Tutor.");
+    const signup = !gated && page !== "login";
     title.textContent = signup ? "Create a personal account" : "Sign in";
     form(signup ? "Start learning" : "Welcome back", f => {
       if (signup) field(f,"Name","name");
@@ -353,13 +359,13 @@ async function render() {
       }
       const identity = await api("login",data);
       clearSession(); token=identity.token; user=identity; sessionStorage.setItem("arc-token",token);
-      go(afterLogin==="chat" && user.accountType!=="TEACHER_ORG"?"chat":"courses"); afterLogin="courses";
+      const target=user.accountType!=="TEACHER_ORG" && ["chat","prediction"].includes(afterLogin)?afterLogin:"courses";
+      afterLogin="courses";await redirect(target);
     });
     link(signup ? "Sign in" : "Create personal account",signup ? "login" : "register");
     if (signup) content.append(el("p","Organisation accounts are provided by your organisation."));
     return;
   }
-  if (!token) { afterLogin=page==="chat"?"chat":"courses"; go("login"); return; }
   if (!user) user = await api("me");
   if (version !== revision) return;
   const teacher = user.accountType === "TEACHER_ORG";
@@ -503,7 +509,7 @@ async function render() {
     }
     return;
   }
-  if(!course){go("courses");return;}
+  if(!course)return redirect("courses");
   content.append(el("p",course.name,"kicker"));
   if(page==="topics"){
     title.textContent="Topics";
@@ -565,7 +571,7 @@ async function render() {
     });
     composer.querySelector("h2").remove();composer.className="chat-composer";shell.append(composer);
   }else{
-    if(!topic){go("topics");return;}
+    if(!topic)return redirect("topics");
     title.textContent=topic.name;
     const notes=sectionBox("Add notes");
     if(course.canEdit){
