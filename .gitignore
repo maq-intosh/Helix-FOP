@@ -46,3 +46,4 @@ data/
 
 /out/
 .dual-graph/
+/ai_log.txt

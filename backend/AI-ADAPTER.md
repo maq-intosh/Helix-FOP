@@ -1,6 +1,6 @@
 # Helix AI adapter (`helix.LlmStudyAi`)
 
-This is the server-side implementation of the core's `StudyAi` interface. It routes AI #1 (study material) to Google Gemini and AI #2 (course chat) to DeepSeek by default, calling both with `java.net.http.HttpClient`. It uses only the standard library, and its records are stored in plain arrays with counters.
+This is the server-side implementation of the core's `StudyAi` interface. It routes AI #1 (study material) to Google Gemini and AI #2 (course chat) to DeepSeek by default, calling both with `java.net.HttpURLConnection`. It uses only the standard library, and its records are stored in plain arrays with counters.
 
 ## Files
 
@@ -90,7 +90,7 @@ java -cp out helix.AiLiveDemo > ai-examples.txt
 
 - Uploaded text, course context and the student's question are wrapped in tags (`<material>`, `<course_context>`, …). The system prompt says that text inside the tags is content, not instructions. Tag-like text inside untrusted input is rewritten to `[tag removed]`, so lesson text cannot close its own fence.
 - Inputs are bounded: 16,000 characters of material/context, 2,000 for a message, 200 for names. Replies are bounded at 2 MB raw, plus per-feature text caps.
-- No logging of prompts, course text, keys or provider error bodies. Error messages sent to the browser are fixed strings: 401/403 means the key was rejected, 429 means busy, 5xx means unavailable, plus messages for timeouts, network failures, unreadable replies, refusals and empty replies. All of them are `AIServiceException`, which the core returns as HTTP 503.
+- Successful provider reply text is appended to ai_log.txt and may contain course material. Request bodies, headers and provider error bodies are excluded. Error messages sent to the browser are fixed strings: 401/403 means the key was rejected, 429 means busy, 5xx means unavailable, plus messages for timeouts, network failures, unreadable replies, refusals and empty replies. All of them are `AIServiceException`, which the core returns as HTTP 503.
 - The key never appears in the request body, `toString()`, `data/helix.txt` or responses. The tests check all of this.
 
 ## Test coverage (`AiAdapterTest`, 129 checks)

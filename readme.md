@@ -35,6 +35,8 @@ Models and which AI does which job can be changed in `.env`. Data now lives in `
 
 Demo accounts (password `HelixDemo42`): `teacher@demo.edu`, `student@demo.edu`, `personal@example.com`.
 
+The server appends successful AI replies to `ai_log.txt` in its working directory (one timestamped entry per reply). The file can contain course material and is ignored by Git. Run the server from a writable project directory.
+
 ## Without a key
 
 ```powershell
