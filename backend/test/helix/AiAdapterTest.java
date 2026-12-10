@@ -335,7 +335,7 @@ public final class AiAdapterTest {
                     "Generated plan reloads from helix.txt");
             check(call("GET", "documents?topicId=" + topicId + "&token=" + personal, "", 200).contains("lecture.mp4"),
                     "Transcribed video document reloads");
-            call("POST", "quizzes/create", "topicId=" + topicId + "&title=After+Restart&mode=DYNAMIC&length=5&token=" + personal, 409);
+            call("POST", "quizzes/create", "topicId=" + topicId + "&title=After+Restart&mode=DYNAMIC&length=5&token=" + personal, 503);
             int savedQuiz = number(call("GET", "quizzes?courseId=" + courseId + "&token=" + personal, "", 200), "id");
             call("POST", "attempt/start", "quizId=" + savedQuiz + "&token=" + personal, 200);
             check(!Files.readString(data.resolve("helix.txt")).contains(KEY), "Key never reaches the data file");

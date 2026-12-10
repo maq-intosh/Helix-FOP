@@ -12,10 +12,8 @@ final class QuizService {
         final int[] answeredIds;
         final int[] shown, choices;
         int delivered;
-        final int[] seen = new int[3];
-        final int[] right = new int[3];
         int answered, correct, earned, possible, pendingId;
-        int difficulty;
+        int difficulty, highestLevel;
         long touched = System.currentTimeMillis();
 
         Attempt(int id, int userId, Quiz quiz) {
@@ -72,25 +70,8 @@ final class QuizService {
         }; }
         catch (IllegalArgumentException error) { throw new InvalidInputException("Choose EASY, MEDIUM, HARD, or DYNAMIC."); }
         if (length < 1 || length > 25) throw new InvalidInputException("Quiz length must be 1 to 25.");
-        int[] levels = new int[3];
-        int[] selected = new int[75];
-        int count = 0;
-        for (int i = data().questions.size() - 1; i >= 0; i--) {
-            PoolQuestion entry = data().questions.get(i);
-            Question question = entry.question();
-            if (!entry.current() || question.topicId != topicId || (entry.ownerId() != 0 && entry.ownerId() != user.id)) continue;
-            if (mode != Mode.DYNAMIC && question.level != mode.ordinal() + 1) continue;
-            if (levels[question.level - 1] == length) continue;
-            levels[question.level - 1]++;
-            selected[count++] = question.id;
-        }
-        boolean enough = mode == Mode.DYNAMIC
-                ? levels[0] == length && levels[1] == length && levels[2] == length
-                : count == length;
-        if (!enough) throw new ApiException(409, "There are too few questions at the selected difficulty.");
-        int[] ids = new int[count];
-        System.arraycopy(selected, 0, ids, 0, count);
         data().quizzes.requireRoom(1);
+        int[] ids=study.generateQuiz(topic,shared?0:user.id,mode,length);
         Quiz quiz = new Quiz(data().id(), user.id, course.id(), topicId, title, mode, length, shared, !shared, ids);
         data().quizzes.add(quiz);
         store.save();
@@ -137,7 +118,14 @@ final class QuizService {
         active.requireRoom(1);
         int id = data().id();
         store.save();
-        active.add(new Attempt(id, user.id, quiz));
+        Attempt fresh=new Attempt(id,user.id,quiz);
+        if(quiz.mode()==Mode.DYNAMIC){
+            for(int questionId:quiz.questionIds())fresh.highestLevel=Math.max(fresh.highestLevel,question(questionId).level);
+            boolean fiveBands=fresh.highestLevel>3 || (quiz.length()==1 && quiz.questionIds().length==1);
+            fresh.difficulty=fiveBands?3:2;
+            fresh.highestLevel=fiveBands?5:3;
+        }
+        active.add(fresh);
         return "{\"attemptId\":" + id + "}";
     }
 
@@ -156,7 +144,7 @@ final class QuizService {
             if(index>0) {
                 if(a.choices[index-1]<0) throw new InvalidInputException("Answer this question before continuing.");
                 Question prior=question(a.shown[index-1]);
-                if(a.quiz.mode()==Mode.DYNAMIC) level=Math.min(3,Math.max(1,prior.level+(a.choices[index-1]==prior.answer?1:-1)));
+                if(a.quiz.mode()==Mode.DYNAMIC) level=Math.min(a.highestLevel,Math.max(1,prior.level+(a.choices[index-1]==prior.answer?1:-1)));
             }
             for(int id:a.quiz.questionIds()){
                 Question q=question(id);
@@ -189,17 +177,18 @@ final class QuizService {
         if(a.delivered!=a.shown.length) throw new InvalidInputException("Answer every question first.");
         step(user,attemptId,index,index,choice);
         int correct=0;
-        int[] seen=new int[3], right=new int[3];
+        int earned=0,possible=0;
 
         for(int i=0;i<a.delivered;i++) {
             if(a.choices[i]<0) throw new InvalidInputException("Answer every question first.");
             Question q=question(a.shown[i]);
             boolean ok=a.choices[i]==q.answer;
-            seen[q.level-1]++;
-            if(ok){right[q.level-1]++;correct++;}
+            int weight=a.quiz.mode()==Mode.DYNAMIC?q.level:1;
+            possible+=weight;
+            if(ok){earned+=weight;correct++;}
         }
-        Result r=new Result(a.id,user.id,a.quiz.id(),a.quiz.topicId(),correct,a.delivered,a.delivered,correct,
-                a.quiz.mode()==Mode.DYNAMIC?readiness(seen,right):-1,review(a.shown,a.choices));
+        Result r=new Result(a.id,user.id,a.quiz.id(),a.quiz.topicId(),earned,possible,a.delivered,correct,
+                a.quiz.mode()==Mode.DYNAMIC?readiness(earned,possible):-1,review(a.shown,a.choices));
         data().results.add(r);store.save();remove(attemptId);
         return resultJson(r,"");
     }
@@ -227,28 +216,27 @@ final class QuizService {
         Question question = question(questionId);
         if (index < 0 || index >= question.options.length) throw new InvalidInputException("Choose a valid answer.");
         boolean correct = question.answer == index;
-        int points = correct ? 1 : 0;
+        int weight=attempt.quiz.mode()==Mode.DYNAMIC?question.level:1;
+        int points=correct?weight:0;
         boolean finished = attempt.answered + 1 == attempt.quiz.length();
         attempt.choices[attempt.answered]=index;
         attempt.answeredIds[attempt.answered]=questionId;
         String resultPart = "";
         if (finished) {
             Result result = new Result(attemptId, user.id, attempt.quiz.id(), attempt.quiz.topicId(),
-                    attempt.earned + points, attempt.possible + 1, attempt.answered + 1,
-                    attempt.correct + points, finalReadiness(attempt, question.level, correct), review(attempt.answeredIds,attempt.choices));
+                    attempt.earned + points, attempt.possible + weight, attempt.answered + 1,
+                    attempt.correct + (correct?1:0), attempt.quiz.mode()==Mode.DYNAMIC?readiness(attempt.earned+points,attempt.possible+weight):-1, review(attempt.answeredIds,attempt.choices));
             data().results.add(result);
             store.save();
             remove(attemptId);
             resultPart = ",\"result\":" + resultJson(result, study.feedback(result));
         } else {
             attempt.earned += points;
-            attempt.possible++;
-            attempt.seen[question.level - 1]++;
-            attempt.right[question.level - 1] += points;
+            attempt.possible+=weight;
             attempt.answeredIds[attempt.answered++] = questionId;
             if (correct) attempt.correct++;
             if (attempt.quiz.mode() == Mode.DYNAMIC) {
-                attempt.difficulty = Math.max(1, Math.min(3, attempt.difficulty + (correct ? 1 : -1)));
+                attempt.difficulty = Math.max(1, Math.min(attempt.highestLevel, attempt.difficulty + (correct ? 1 : -1)));
             }
             attempt.pendingId = 0;
         }
@@ -380,26 +368,7 @@ final class QuizService {
                 + ",\"scope\":\"" + (quiz.shared() ? "ORG_SHARED" : "PRIVATE") + "\",\"published\":" + quiz.published() + "}";
     }
 
-    private static int finalReadiness(Attempt attempt, int level, boolean correct) {
-        if (attempt.quiz.mode() != Mode.DYNAMIC) return -1;
-        int[] seen = attempt.seen.clone();
-        int[] right = attempt.right.clone();
-        seen[level - 1]++;
-        if (correct) right[level - 1]++;
-        return readiness(seen, right);
-    }
-
-    // An untested lower band inherits evidence from the next assessed band.
-    // An untested higher band contributes zero.
-    static int readiness(int[] seen, int[] right) {
-        int[] weights = {30, 40, 30};
-        double estimate = 0, rate = 0;
-        for (int i = 2; i >= 0; i--) {
-            if (seen[i] > 0) rate = (double) right[i] / seen[i];
-            estimate += weights[i] * rate;
-        }
-        return (int) Math.round(estimate);
-    }
+    static int readiness(int earned,int possible){return Math.round(100f*earned/possible);}
 
     private static String resultJson(Result result, String feedback) {
         boolean weak = result.correct() * 2 < result.answered();

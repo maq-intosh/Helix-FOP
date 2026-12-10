@@ -467,3 +467,8 @@ footer .line { align-items: center; }
 
 .studio > span {font:italic 1.1rem Georgia,serif;color:color-mix(in srgb,var(--mint) 30%,white);}
 .arc-avatar {display:inline-grid;place-items:center;background:var(--mint);border-radius:50%;width:1.5em;height:1.5em;font-size:.65em;vertical-align:middle;margin-right:.5em;}
+
+.upload-entry{display:flex;align-items:center;gap:.4rem;margin:.35rem 0;}
+.upload-entry span{overflow-wrap:anywhere;}
+.remove-upload{width:2rem;height:2rem;flex:none;border:1px solid var(--line);border-radius:50%;background:var(--surface);color:var(--ink);font-size:1.1rem;}
+.remove-upload:hover,.remove-upload:focus-visible{background:var(--mint);}

@@ -27,8 +27,8 @@ public final class CoreDemo {
 
     private void run() throws Exception {
         Path data = Files.createTempDirectory("helix-core-demo-");
-        check(QuizService.readiness(new int[]{1, 2, 3}, new int[]{1, 2, 2}) == 90, "Mixed-level readiness");
-        check(QuizService.readiness(new int[]{0, 1, 0}, new int[]{0, 1, 0}) == 70, "Unassessed high band");
+        check(QuizService.readiness(9,10) == 90, "Mixed-level readiness");
+        check(QuizService.readiness(7,10) == 70, "Unassessed high band");
         String stale;
         int finished, reviewed;
         HttpServer first = new Main(data, Path.of("frontend"), new FixtureAi()).start(0);
@@ -94,6 +94,23 @@ public final class CoreDemo {
                     .contains("Student Private"), "Private personal quiz hidden from teacher");
             call("GET", "teacher/results?quizId=" + privateQuiz + "&token=" + teacher, "", 403);
 
+            int adaptive = number(call("POST", "quizzes/create", "topicId=" + ownTopic
+                    + "&title=Adaptive&mode=DYNAMIC&length=7&token=" + personal, 200), "id");
+            int[] expectedLevels = {3, 4, 5, 4, 3, 2, 1};
+            int[] selections = {0, 0, 1, 1, 1, 1, 0};
+            int run = number(call("POST", "attempt/start", "quizId=" + adaptive + "&token=" + personal, 200), "attemptId");
+            String runForm = "&attemptId=" + run + "&token=" + personal;
+            for (int i = 0; i < expectedLevels.length; i++) {
+                String question = call("POST", "attempt/step", "index=" + i + "&previous=" + (i - 1)
+                        + "&choice=" + (i == 0 ? -1 : selections[i - 1]) + runForm, 200);
+                check(number(question, "level") == expectedLevels[i], "Adaptive difficulty at step " + i);
+            }
+            String score = call("POST", "attempt/finish", "index=6&choice=0" + runForm, 200);
+            check(number(score, "readinessPercent") == 36, "Adaptive preparedness counts eight of 22 available points");
+            int repeat = number(call("POST", "attempt/start", "quizId=" + adaptive + "&token=" + personal, 200), "attemptId");
+            String opening = call("POST", "attempt/step", "index=0&previous=-1&choice=-1&attemptId=" + repeat + "&token=" + personal, 200);
+            check(number(opening, "level") == 3, "New attempt starts independently");
+
             int sharedQuiz = number(call("GET", "quizzes?courseId=" + orgCourse + "&token=" + student, "", 200), "id");
             int attempt = number(call("POST", "attempt/start", "quizId=" + sharedQuiz + "&token=" + student, 200), "attemptId");
             String answerForm = "attemptId=" + attempt + "&token=" + student;
@@ -131,6 +148,10 @@ public final class CoreDemo {
             call("POST","flashcards/set","topicId="+ownTopic+"&token="+personal,409);
             for(int i=0;i<3;i++)call("POST","plans/create","title=Week"+i+"&hours=3.5&token="+personal,200);
             call("POST","plans/create","title=Extra&hours=2&token="+personal,409);
+            call("POST", "documents/delete", "documentId=" + doc + "&token=" + student, 403);
+            call("POST", "documents/delete", "documentId=" + videoId + "&token=" + personal, 200);
+            check(!call("GET", "documents?topicId=" + ownTopic + "&token=" + personal, "", 200)
+                    .contains("lesson.mp4"), "Removed upload disappears from the topic");
             call("POST", "logout", "token=" + personal, 200);
             call("GET", "me?token=" + personal, "", 401);
             check(Files.readString(data.resolve("helix.txt")).startsWith("HELIX|1"), "Text snapshot on disk");
@@ -145,8 +166,8 @@ public final class CoreDemo {
             String personal = login("new@example.com", "LongPassword123");
             int courseId = number(call("GET", "courses?token=" + personal, "", 200), "id");
             int topicId = number(call("GET", "topics?courseId=" + courseId + "&token=" + personal, "", 200), "id");
-            check(call("GET", "documents?topicId=" + topicId + "&token=" + personal, "", 200)
-                    .contains("lesson.mp4"), "Documents persist after restart");
+            String documents = call("GET", "documents?topicId=" + topicId + "&token=" + personal, "", 200);
+            check(documents.contains("slides.pptx") && !documents.contains("lesson.mp4"), "Remaining uploads and deletions survive restart");
             check(call("GET", "plan?courseId=" + courseId + "&token=" + personal, "", 200)
                     .contains("Practice topic"), "Cached plan persists without a provider");
             call("POST", "flashcards/generate", "topicId=" + topicId + "&token=" + personal, 503);
@@ -205,6 +226,18 @@ public final class CoreDemo {
     }
 
     private static final class FixtureAi implements StudyAi {
+        public DraftQuestion[] quiz(String topic, String source, String mode, int[] counts, String previous) {
+            if (!mode.equals("DYNAMIC")) return StudyAi.super.quiz(topic, source, mode, counts, previous);
+            for (String fragment : new String[]{"survive a restart", "Slide content", "Word content", "Video transcript"})
+                if (!source.contains(fragment)) throw new AssertionError("Missing topic material: " + fragment);
+            DraftQuestion[] questions = new DraftQuestion[java.util.Arrays.stream(counts).sum()];
+            int index = 0;
+            for (int level = 1; level <= counts.length; level++)
+                for (int i = 0; i < counts[level - 1]; i++)
+                    questions[index++] = new DraftQuestion("TF", level, "Adaptive example " + level + "." + i, null, 0);
+            return questions;
+        }
+
         private int decks;
         public DraftCard[] deck(String topic,String source,String previous) {
             DraftCard[] cards = new DraftCard[10];
