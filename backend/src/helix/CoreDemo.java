@@ -154,7 +154,8 @@ public final class CoreDemo {
                     .contains("lesson.mp4"), "Removed upload disappears from the topic");
             call("POST", "logout", "token=" + personal, 200);
             call("GET", "me?token=" + personal, "", 401);
-            check(Files.readString(data.resolve("helix.txt")).startsWith("HELIX|1"), "Text snapshot on disk");
+            check(new String(Files.readAllBytes(data.resolve("helix.db")), java.nio.charset.StandardCharsets.ISO_8859_1)
+                    .startsWith("SQLite format 3"), "SQLite database on disk");
         } finally {
             first.stop(0);
         }
@@ -180,7 +181,7 @@ public final class CoreDemo {
             second.stop(0);
         }
         System.out.println("CoreDemo passed " + checks + " checks.");
-        System.out.println("Demo snapshot: " + data.resolve("helix.txt"));
+        System.out.println("Demo database: " + data.resolve("helix.db"));
     }
 
     private String login(String email, String password) throws Exception {

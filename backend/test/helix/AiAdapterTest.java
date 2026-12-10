@@ -330,15 +330,16 @@ public final class AiAdapterTest {
             origin = "http://127.0.0.1:" + second.getAddress().getPort();
             String personal = login("personal@example.com");
             check(call("GET", "flashcards?topicId=" + topicId + "&token=" + personal, "", 200).equals(before),
-                    "Generated cards reload from helix.txt");
+                    "Generated cards reload from helix.db");
             check(call("GET", "plan?courseId=" + courseId + "&token=" + personal, "", 200).contains("Priority: High"),
-                    "Generated plan reloads from helix.txt");
+                    "Generated plan reloads from helix.db");
             check(call("GET", "documents?topicId=" + topicId + "&token=" + personal, "", 200).contains("lecture.mp4"),
                     "Transcribed video document reloads");
             call("POST", "quizzes/create", "topicId=" + topicId + "&title=After+Restart&mode=DYNAMIC&length=5&token=" + personal, 503);
             int savedQuiz = number(call("GET", "quizzes?courseId=" + courseId + "&token=" + personal, "", 200), "id");
             call("POST", "attempt/start", "quizId=" + savedQuiz + "&token=" + personal, 200);
-            check(!Files.readString(data.resolve("helix.txt")).contains(KEY), "Key never reaches the data file");
+            byte[] dbBytes = Files.readAllBytes(data.resolve("helix.db"));
+            check(!new String(dbBytes, java.nio.charset.StandardCharsets.ISO_8859_1).contains(KEY), "Key never reaches the database file");
         } finally {
             second.stop(0);
         }

@@ -23,7 +23,10 @@ jobs:
           java-version: '21'
 
       - name: Compile
-        run: javac -d out backend/src/helix/*.java backend/test/helix/*.java
+        run: javac -encoding UTF-8 -cp "lib/*" -d out backend/src/helix/*.java backend/test/helix/*.java
 
       - name: Run AI adapter tests
-        run: java -cp out helix.AiAdapterTest
+        run: java -cp "out:.:lib/*" helix.AiAdapterTest
+
+      - name: Run migration tests
+        run: java -cp "out:.:lib/*" helix.MigrationTest
