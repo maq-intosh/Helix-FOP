@@ -7,6 +7,7 @@ Helix uses two AIs: **Google Gemini** turns uploads into flashcards, quiz questi
 1. Open the `.env` file in the project folder (copy `.env.example` to `.env` if it is missing) and fill in the two keys after the `=` signs:
    - `HELIX_DEEPSEEK_API_KEY=` a DeepSeek API key from platform.deepseek.com → API Keys
    - `HELIX_GEMINI_API_KEY=` a Gemini API key from aistudio.google.com → Get API key
+   -  To use a different AI provider, check which API format it supports. For a provider with an Anthropic Messages-compatible API, set HELIX_DEEPSEEK_API_KEY, HELIX_DEEPSEEK_API_URL (the         full Messages endpoint), and HELIX_DEEPSEEK_MODEL in .env. For a provider with a Gemini-compatible API, set HELIX_GEMINI_API_KEY, HELIX_GEMINI_API_URL (the base URL), and                    HELIX_GEMINI_MODEL. Keep the variable names as written because they identify which client the app uses. Restart the server after editing .env. Providers that use a different API             format require a Java integration.
 
    `.env` is git-ignored. Never commit it, and never paste a key into code or chat.
 2. From the project folder (Java 17 or later), run:
