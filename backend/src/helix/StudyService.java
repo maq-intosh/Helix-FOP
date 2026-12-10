@@ -4,7 +4,15 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+
 final class StudyService {
+    private static final String CHAT_BUSY = "The server is busy. Please try again.";
+    private final Semaphore chatSlots = new Semaphore(2);
     private static final int CONTEXT_LIMIT = 12_000;
     private final FileStore store;
     private final StudyAi ai;
@@ -19,7 +27,7 @@ final class StudyService {
     Course course(User user, int courseId) {
         for (int i = 0; i < data().courses.size(); i++) {
             Course course = data().courses.get(i);
-            if (course.id() != courseId) continue;
+            if (course.archived() || course.id() != courseId) continue;
             if (!user.sees(course, data())) throw new AccessDeniedException();
             return course;
         }
@@ -29,7 +37,7 @@ final class StudyService {
     Topic topic(User user, int topicId) {
         for (int i = 0; i < data().topics.size(); i++) {
             Topic topic = data().topics.get(i);
-            if (topic.id() == topicId) {
+            if (!topic.archived() && topic.id() == topicId) {
                 course(user, topic.courseId());
                 return topic;
             }
@@ -41,7 +49,7 @@ final class StudyService {
         StringBuilder reply = new StringBuilder("[");
         for (int i = 0; i < data().courses.size(); i++) {
             Course course = data().courses.get(i);
-            if (user.sees(course, data())) Json.add(reply, courseJson(user, course));
+            if (!course.archived() && user.sees(course, data())) Json.add(reply, courseJson(user, course));
         }
         return reply.append(']').toString();
     }
@@ -49,6 +57,12 @@ final class StudyService {
     String createCourse(User user, String name) {
         if (!user.canCreateCourse()) throw new AccessDeniedException();
         name = required(name, "Course name", 120);
+        int owned = 0;
+        for (int i = 0; i < data().courses.size(); i++) {
+            Course existing = data().courses.get(i);
+            if (!existing.archived() && existing.ownerId() == user.id) owned++;
+        }
+        if (owned >= 6) throw new ApiException(409, "The maximum course limit is 6. Please delete a course first.");
         data().courses.requireRoom(1);
         Course course = new Course(data().id(), user.id, user.orgId, name);
         data().courses.add(course);
@@ -56,14 +70,41 @@ final class StudyService {
         return courseJson(user, course);
     }
 
+    String deleteCourse(User user, int id) {
+        Course course = course(user, id);
+        if (!user.canCreateCourse() || !user.canEdit(course)) throw new AccessDeniedException();
+        for (int i = 0; i < data().courses.size(); i++) {
+            if (data().courses.get(i).id() == id) {
+                data().courses.set(i, new Course(id, user.id, course.orgId(), course.name(), true, course.createdOn()));
+                break;
+            }
+        }
+        store.save();
+        return "{\"ok\":true}";
+    }
+
     String topics(User user, int courseId) {
         course(user, courseId);
         StringBuilder reply = new StringBuilder("[");
         for (int i = 0; i < data().topics.size(); i++) {
             Topic topic = data().topics.get(i);
-            if (topic.courseId() == courseId) Json.add(reply, topicJson(topic));
+            if (!topic.archived() && topic.courseId() == courseId) Json.add(reply, topicJson(topic));
         }
         return reply.append(']').toString();
+    }
+
+    String deleteTopic(User user,int id) {
+        Topic t=topic(user,id);
+        if(!user.canEdit(course(user,t.courseId()))) throw new AccessDeniedException();
+        for(int i=0;i<data().topics.size();i++) if(data().topics.get(i).id()==id) {
+            data().topics.set(i,new Topic(id,t.courseId(),t.name(),true,t.createdOn()));break;
+        }
+        store.save();return "{}";
+    }
+
+    boolean activeTopic(int id) {
+        for(int i=0;i<data().topics.size();i++) if(data().topics.get(i).id()==id) return !data().topics.get(i).archived();
+        return false;
     }
 
     String createTopic(User user, int courseId, String name) {
@@ -125,6 +166,7 @@ final class StudyService {
         }
         Document doc = new Document(data().id(), topicId, user.id, filename, status, extracted);
         data().documents.add(doc);
+        retireQuestions(topic.id());
         try {
             store.save();
         } catch (DataFileException error) {
@@ -143,25 +185,35 @@ final class StudyService {
             if (doc.uploaderId() != user.id || !user.canEdit(course(user, topic.courseId()))) {
                 throw new AccessDeniedException();
             }
-            if (!ContentExtractor.type(doc.filename()).equals("mp4")) {
-                throw new InvalidInputException("Transcripts can be attached to MP4 documents.");
+            String type = ContentExtractor.type(doc.filename());
+            if (!type.equals("mp4") && !type.equals("pdf")) {
+                throw new InvalidInputException("Source text can be attached to PDF or MP4 documents.");
             }
             String text = ContentExtractor.extract("txt", bytes);
             if (text.isBlank()) throw new InvalidInputException("Provide a nonempty transcript.");
             Document updated = new Document(doc.id(), doc.topicId(), doc.uploaderId(),
                     doc.filename(), Extraction.OK, text);
             data().documents.set(i, updated);
+            retireQuestions(topic.id());
             store.save();
             return documentJson(updated, autoGenerate(user, topic, updated));
         }
         throw new MissingRecordException("Document");
     }
 
+    private void retireQuestions(int topicId) {
+        for (int i = 0; i < data().questions.size(); i++) {
+            PoolQuestion row = data().questions.get(i);
+            if (row.current() && row.question().topicId == topicId)
+                data().questions.set(i, new PoolQuestion(row.ownerId(), row.question(), false));
+        }
+    }
+
     private String autoGenerate(User user, Topic topic, Document doc) {
         if (doc.status() != Extraction.OK) return "NOT_RUN";
         if (ai == null) return "UNAVAILABLE";
         try {
-            applyMaterial(topic, user.role() == Role.TEACHER_ORG ? 0 : user.id);
+            applyMaterial(topic, user.role() == Role.TEACHER_ORG ? 0 : user.id, doc.text());
             return "READY";
         } catch (AIServiceException | CapacityExceededException error) {
             return "UNAVAILABLE";
@@ -174,34 +226,70 @@ final class StudyService {
         for (int i = 0; i < data().cards.size(); i++) {
             Card card = data().cards.get(i);
             if (card.topicId() == topicId && (card.ownerId() == 0 || card.ownerId() == user.id)) {
-                Json.add(reply, "{\"front\":" + Json.quote(card.front()) + ",\"back\":" + Json.quote(card.back()) + "}");
+                Json.add(reply, "{\"setNumber\":" + card.setNumber() + ",\"front\":" + Json.quote(card.front()) + ",\"back\":" + Json.quote(card.back()) + "}");
             }
         }
         return reply.append(']').toString();
     }
 
+    String generateSet(User user, int topicId) {
+        student(user);
+        Topic topic = topic(user, topicId);
+        String source = context(topic.courseId(), topicId);
+        if (source.isBlank()) throw new InvalidInputException("Add readable notes to this topic first.");
+        String[] fronts = new String[50];
+        int used = 0;
+        StringBuilder previous = new StringBuilder();
+        int last = 0;
+        for (int i = 0; i < data().cards.size(); i++) {
+            Card card = data().cards.get(i);
+            if (card.topicId()!=topicId || card.ownerId()!=user.id || card.setNumber()==0) continue;
+            last = Math.max(last, card.setNumber());
+            previous.append(card.front()).append('\n');
+            fronts[used++] = card.front().strip();
+        }
+        if (last>=5) throw new ApiException(409,"This topic already has five flashcard sets.");
+        StudyAi.DraftCard[] generated = aiCall(provider -> provider.deck(topic.name(),source,previous.toString()));
+        Card[] fresh = new Card[10];
+        int n = 0;
+        if (generated != null) for (StudyAi.DraftCard card : generated) {
+            if (card == null || !validText(card.front(),2000) || !validText(card.back(),2000)) continue;
+            boolean duplicate = false;
+            for (int i=0;i<used;i++) if (fronts[i].equalsIgnoreCase(card.front().strip())) duplicate = true;
+            if (duplicate) continue;
+            fronts[used++] = card.front().strip();
+            fresh[n++] = new Card(topicId,user.id,card.front(),card.back(),last+1);
+            if (n == fresh.length) break;
+        }
+        if (n != 10) throw new AIServiceException("The AI returned too few distinct cards. Try again.");
+        data().cards.requireRoom(10);
+        for (Card card : fresh) data().cards.add(card);
+        store.save();
+        return cards(user,topicId);
+    }
+
     String generatePrivate(User user, int topicId) {
         student(user);
-        applyMaterial(topic(user, topicId), user.id);
+        Topic selected = topic(user, topicId);
+        applyMaterial(selected, user.id, context(selected.courseId(), topicId));
         return cards(user, topicId);
     }
 
-    private void applyMaterial(Topic topic, int owner) {
-        String text = context(topic.courseId(), topic.id());
+    private void applyMaterial(Topic topic, int owner, String text) {
         if (text.isBlank()) throw new AIServiceException("Add readable course material first.");
-        String input = text;
+        String input = text.substring(0, Math.min(text.length(), CONTEXT_LIMIT));
         StudyAi.Material batch = aiCall(provider -> provider.generate(topic.name(), input));
         validateBatch(batch);
         int replaced = 0;
         for (int i = 0; i < data().cards.size(); i++) {
             Card card = data().cards.get(i);
-            if (card.topicId() == topic.id() && card.ownerId() == owner) replaced++;
+            if (card.setNumber() == 0 && card.topicId() == topic.id() && card.ownerId() == owner) replaced++;
         }
         data().cards.requireRoom(Math.max(0, batch.cards().length - replaced));
         data().questions.requireRoom(batch.questions().length);
         for (int i = data().cards.size() - 1; i >= 0; i--) {
             Card card = data().cards.get(i);
-            if (card.topicId() == topic.id() && card.ownerId() == owner) data().cards.remove(i);
+            if (card.setNumber() == 0 && card.topicId() == topic.id() && card.ownerId() == owner) data().cards.remove(i);
         }
         for (StudyAi.DraftCard card : batch.cards()) {
             data().cards.add(new Card(topic.id(), owner, card.front(), card.back()));
@@ -250,6 +338,86 @@ final class StudyService {
         }
     }
 
+    String weeklyPlans(User user) {
+        student(user);
+        StringBuilder list = new StringBuilder("[");
+        for (int i=0;i<data().weeklyPlans.size();i++) {
+            WeeklyPlan p=data().weeklyPlans.get(i);
+            if (p.ownerId()==user.id) Json.add(list,"{\"id\":"+p.id()+",\"title\":"+Json.quote(p.title())+",\"minutes\":"+p.minutes()
+                    +",\"sessions\":"+p.sessions()+",\"guidance\":"+Json.quote(p.guidance())+"}");
+        }
+        return list.append(']').toString();
+    }
+
+    String deleteWeeklyPlan(User user,int id) {
+        student(user);
+        for(int i=0;i<data().weeklyPlans.size();i++){
+            WeeklyPlan plan=data().weeklyPlans.get(i);
+            if(plan.id()==id && plan.ownerId()==user.id){
+                data().weeklyPlans.remove(i);
+                store.save();
+                return "{}";
+            }
+        }
+        throw new MissingRecordException("Study plan");
+    }
+
+    private static String durationLabel(int minutes) {
+        if (minutes < 60) return minutes + (minutes == 1 ? " minute" : " minutes");
+        String value = java.math.BigDecimal.valueOf(minutes)
+                .divide(java.math.BigDecimal.valueOf(60), 2, java.math.RoundingMode.HALF_UP)
+                .stripTrailingZeros().toPlainString();
+        return value + (minutes == 60 ? " hour" : " hours");
+    }
+
+    String createWeeklyPlan(User user,String title,String hours) {
+        student(user);
+        title=required(title,"Plan title",120);
+        int minutes;
+        try { minutes = new java.math.BigDecimal(hours).multiply(java.math.BigDecimal.valueOf(60)).intValueExact(); }
+        catch (ArithmeticException | NumberFormatException e) { throw new InvalidInputException("Enter weekly hours in whole minutes."); }
+        if(minutes<1 || minutes>10080) throw new InvalidInputException("Choose up to 168 hours per week.");
+        int saved=0;
+        for(int i=0;i<data().weeklyPlans.size();i++) if(data().weeklyPlans.get(i).ownerId()==user.id) saved++;
+        if(saved>=3) throw new ApiException(409,"You already have three study plans.");
+        Course[] courses=new Course[data().courses.size()];
+        int count=0;
+        for(int i=0;i<data().courses.size();i++) {
+            Course c=data().courses.get(i);
+            if(!c.archived() && user.sees(c,data())) courses[count++]=c;
+        }
+        if(count==0 || minutes<count) throw new InvalidInputException("Allow at least one minute per current course.");
+        int slots=Math.max(count,Math.min(7,minutes));
+        int[] durations = new int[slots];
+        StringBuilder context=new StringBuilder("Weekly budget: "+durationLabel(minutes)+". Sessions in order:\n");
+        for(int i=0;i<slots;i++) {
+            int pos=i%count;
+            int total=minutes/count+(pos<minutes%count?1:0);
+            int times=1+(slots-1-pos)/count;
+            durations[i]=total/times+(i/count<total%times?1:0);
+            context.append(i+1).append(". ").append(courses[pos].name()).append(", ").append(durationLabel(durations[i])).append("\n");
+        }
+        String advice=aiText(aiCall(provider -> provider.weekly(context.toString())));
+        int[] days=new int[slots];
+        for(int i=0;i<slots;i++) days[i]=i*7/slots;
+        if(advice.startsWith("DAYS|")) {
+            String[] parts=advice.split("\\R",2);
+            String[] proposed=parts[0].substring(5).split(",");
+            if(proposed.length==slots) {
+                boolean valid=true;
+                for(String day:proposed) if(!day.strip().matches("[1-7]")) valid=false;
+                if(valid) for(int i=0;i<slots;i++) days[i]=Integer.parseInt(proposed[i].strip())-1;
+            }
+            advice=parts.length>1 ? parts[1].strip() : "";
+        }
+        StringBuilder sessions=new StringBuilder("[");
+        for(int i=0;i<slots;i++) if(durations[i]>0)
+            Json.add(sessions,"{\"day\":"+days[i]+",\"course\":"+Json.quote(courses[i%count].name())+",\"minutes\":"+durations[i]+"}");
+        data().weeklyPlans.add(new WeeklyPlan(data().id(),user.id,title,minutes,sessions.append(']').toString(),advice));
+        store.save();
+        return weeklyPlans(user);
+    }
+
     String plan(User user, int courseId, boolean generate) {
         student(user);
         Course course = course(user, courseId);
@@ -280,8 +448,33 @@ final class StudyService {
         if (source.toString().isBlank()) {
             return "{\"reply\":\"Choose a topic with study material or add a readable document first.\"}";
         }
-        String response = aiCall(provider -> provider.chat(source.toString(), prompt));
+        String response = timedChat(source.toString(), prompt);
         return "{\"reply\":" + Json.quote(aiText(response)) + "}";
+    }
+
+    private String timedChat(String context, String prompt) {
+        if (!chatSlots.tryAcquire()) throw new ApiException(504, CHAT_BUSY);
+        FutureTask<String> task = new FutureTask<>(() -> aiCall(provider -> provider.chat(context, prompt)));
+        Thread worker = new Thread(() -> {
+            try { task.run(); }
+            finally { chatSlots.release(); }
+        }, "helix-course-chat");
+        worker.setDaemon(true);
+        worker.start();
+        try {
+            return task.get(15, TimeUnit.SECONDS);
+        } catch (TimeoutException timeout) {
+            task.cancel(true);
+            throw new ApiException(504, CHAT_BUSY);
+        } catch (InterruptedException interrupted) {
+            task.cancel(true);
+            Thread.currentThread().interrupt();
+            throw new ApiException(503, CHAT_BUSY);
+        } catch (ExecutionException failure) {
+            if (failure.getCause() instanceof ProviderTimeoutException) throw new ApiException(504, CHAT_BUSY);
+            if (failure.getCause() instanceof RuntimeException error) throw error;
+            throw new AIServiceException("Live AI is temporarily unavailable.");
+        }
     }
 
     String feedback(Result result) {
@@ -301,7 +494,7 @@ final class StudyService {
         StringBuilder value = new StringBuilder();
         for (int i = 0; i < data().topics.size() && value.length() < CONTEXT_LIMIT; i++) {
             Topic topic = data().topics.get(i);
-            if (topic.courseId() != courseId) continue;
+            if (topic.archived() || topic.courseId() != courseId) continue;
             append(value, "\nTopic: " + topic.name() + "\n");
             String sources = context(courseId, topic.id());
             append(value, sources.substring(0, Math.min(1600, sources.length())));
@@ -331,7 +524,7 @@ final class StudyService {
         for (int i = 0; i < data().quizzes.size() && value.length() < CONTEXT_LIMIT; i++) {
             Quiz quiz = data().quizzes.get(i);
             boolean visible = quiz.shared() ? quiz.published() : quiz.ownerId() == user.id;
-            if (visible && quiz.courseId() == courseId && (topicId == 0 || quiz.topicId() == topicId)) {
+            if (visible && activeTopic(quiz.topicId()) && quiz.courseId() == courseId && (topicId == 0 || quiz.topicId() == topicId)) {
                 append(value, "\nQuiz topic: " + topic(user, quiz.topicId()).name());
             }
         }
@@ -345,7 +538,7 @@ final class StudyService {
         if (topicId != 0) return resourceTopic == topicId;
         for (int i = 0; i < data().topics.size(); i++) {
             Topic row = data().topics.get(i);
-            if (row.id() == resourceTopic) return row.courseId() == courseId;
+            if (row.id() == resourceTopic) return !row.archived() && row.courseId() == courseId;
         }
         return false;
     }
@@ -384,12 +577,15 @@ final class StudyService {
         return input != null && !input.isBlank() && input.length() <= limit;
     }
 
-    private static String courseJson(User user, Course course) {
-        return "{\"id\":" + course.id() + ",\"name\":" + Json.quote(course.name()) + ",\"canEdit\":" + user.canEdit(course) + "}";
+    private String courseJson(User user, Course course) {
+        int topics = 0;
+        for (int i = 0; i < data().topics.size(); i++)
+            if (!data().topics.get(i).archived() && data().topics.get(i).courseId() == course.id()) topics++;
+        return "{\"id\":" + course.id() + ",\"name\":" + Json.quote(course.name()) + ",\"canEdit\":" + user.canEdit(course) + ",\"topicCount\":" + topics + ",\"createdOn\":" + Json.quote(course.createdOn()) + "}";
     }
 
     private static String topicJson(Topic topic) {
-        return "{\"id\":" + topic.id() + ",\"courseId\":" + topic.courseId() + ",\"name\":" + Json.quote(topic.name()) + "}";
+        return "{\"id\":" + topic.id() + ",\"courseId\":" + topic.courseId() + ",\"name\":" + Json.quote(topic.name()) + ",\"createdOn\":" + Json.quote(topic.createdOn()) + "}";
     }
 
     private static String documentJson(Document doc, String generation) {

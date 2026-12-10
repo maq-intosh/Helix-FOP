@@ -26,6 +26,7 @@ abstract class User {
 final class Teacher extends User {
     Teacher(int id, int orgId, String email, String name, String hash) { super(id, orgId, email, name, hash); }
     Role role() { return Role.TEACHER_ORG; }
+    boolean canCreateCourse() { return true; }
     boolean sees(Course course, Data data) { return canEdit(course); }
 }
 
@@ -56,10 +57,17 @@ final class PersonalStudent extends Student {
 
 record Organization(int id, String domain, String name) {}
 record Enrollment(int studentId, int courseId) {}
-record Course(int id, int ownerId, int orgId, String name) {}
-record Topic(int id, int courseId, String name) {}
+record Course(int id, int ownerId, int orgId, String name, boolean archived, String createdOn) {
+    Course(int id, int ownerId, int orgId, String name) { this(id, ownerId, orgId, name, false, java.time.LocalDate.now().toString()); }
+}
+record Topic(int id, int courseId, String name, boolean archived, String createdOn) {
+    Topic(int id,int courseId,String name){this(id,courseId,name,false,java.time.LocalDate.now().toString());}
+}
 record Document(int id, int topicId, int uploaderId, String filename, Extraction status, String text) {}
-record Card(int topicId, int ownerId, String front, String back) {}
+record Card(int topicId, int ownerId, String front, String back, int setNumber) {
+    Card(int topicId,int ownerId,String front,String back) { this(topicId,ownerId,front,back,0); }
+}
+record WeeklyPlan(int id, int ownerId, String title, int minutes, String sessions, String guidance) {}
 record Plan(int ownerId, int courseId, String text) {}
 
 abstract class Question {
@@ -102,11 +110,16 @@ final class TrueFalseQuestion extends Question {
     String type() { return "TF"; }
 }
 
-record PoolQuestion(int ownerId, Question question) {}
+record PoolQuestion(int ownerId, Question question, boolean current) {
+    PoolQuestion(int ownerId, Question question) { this(ownerId, question, true); }
+}
 record Quiz(int id, int ownerId, int courseId, int topicId, String title, Mode mode,
             int length, boolean shared, boolean published, int[] questionIds) {}
 record Result(int id, int studentId, int quizId, int topicId, int earned, int possible,
-              int answered, int correct, int readiness) {
+              int answered, int correct, int readiness, String review) {
+    Result(int id,int studentId,int quizId,int topicId,int earned,int possible,int answered,int correct,int readiness) {
+        this(id,studentId,quizId,topicId,earned,possible,answered,correct,readiness,"[]");
+    }
     int percent() { return Math.round(100f * earned / possible); }
     String grade() {
         int value = percent();
@@ -150,6 +163,7 @@ final class Data {
     final Rows<PoolQuestion> questions = new Rows<>(new PoolQuestion[5000]);
     final Rows<Quiz> quizzes = new Rows<>(new Quiz[200]);
     final Rows<Result> results = new Rows<>(new Result[2000]);
+    final Rows<WeeklyPlan> weeklyPlans = new Rows<>(new WeeklyPlan[1500]);
     final Rows<Plan> plans = new Rows<>(new Plan[3000]);
     int nextId = 1;
 

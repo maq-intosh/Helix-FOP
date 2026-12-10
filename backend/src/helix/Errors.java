@@ -30,8 +30,12 @@ final class DataFileException extends ApiException {
     DataFileException(Throwable cause) { super(500, "Could not save or load application data.", cause); }
 }
 
-final class AIServiceException extends ApiException {
+class AIServiceException extends ApiException {
     AIServiceException(String message) { super(503, message); }
+}
+
+final class ProviderTimeoutException extends AIServiceException {
+    ProviderTimeoutException(String message) { super(message); }
 }
 
 final class UnsupportedFileException extends ApiException {

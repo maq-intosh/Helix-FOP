@@ -21,13 +21,14 @@ public final class Main {
         this.frontend = frontend;
         FileStore store = new FileStore(data);
         Seeder.seed(store);
+        Seeder.dateSeedRecords(store);
         auth = new AuthService(store);
         study = new StudyService(store, ai);
         quizzes = new QuizService(store, study);
     }
 
     public static void main(String[] args) throws IOException, ReflectiveOperationException {
-        int port = args.length > 0 ? Integer.parseInt(args[0]) : 8080;
+        int port = args.length > 0 ? Integer.parseInt(args[0]) : 8081;
         Path data = Path.of(args.length > 1 ? args[1] : "data");
         Path frontend = Path.of(args.length > 2 ? args[2] : "frontend");
         Main app = new Main(data, frontend, provider());
@@ -36,14 +37,16 @@ public final class Main {
     }
 
     HttpServer start(int port) throws IOException {
-        HttpServer server = HttpServer.create(new InetSocketAddress(InetAddress.getByName("127.0.0.1"), port), 0);
+        String host = System.getenv("HELIX_HOST");
+        if (host == null || host.isBlank()) host = "127.0.0.1";
+        HttpServer server = HttpServer.create(new InetSocketAddress(InetAddress.getByName(host.strip()), port), 0);
         server.createContext("/", this::handle);
         server.start();
         return server;
     }
 
     private static StudyAi provider() throws ReflectiveOperationException {
-        String name = System.getenv("HELIX_AI_ADAPTER");
+        String name = LlmStudyAi.config(System::getenv).apply("HELIX_AI_ADAPTER");
         if (name == null || name.isBlank()) return null;
         return Class.forName(name).asSubclass(StudyAi.class).getConstructor().newInstance();
     }
@@ -93,8 +96,10 @@ public final class Main {
             case "GET /api/me" -> AuthService.identity(user, null);
             case "POST /api/logout" -> { auth.logout(token); yield OK; }
             case "GET /api/courses" -> study.courses(user);
+            case "POST /api/courses/delete" -> study.deleteCourse(user, params.id("courseId", false));
             case "POST /api/courses/create" -> study.createCourse(user, params.get("name"));
             case "GET /api/topics" -> study.topics(user, params.id("courseId", false));
+            case "POST /api/topics/delete" -> study.deleteTopic(user,params.id("topicId",false));
             case "POST /api/topics/create" -> study.createTopic(user, params.id("courseId", false), params.get("name"));
             case "GET /api/documents" -> study.documents(user, params.id("topicId", false));
             case "GET /api/documents/text" -> study.documentText(user, params.id("documentId", false));
@@ -103,12 +108,17 @@ public final class Main {
             case "POST /api/documents/transcript" -> study.attachTranscript(user, params.id("documentId", false),
                     body(exchange, ContentExtractor.MAX_TEXT * 4));
             case "GET /api/flashcards" -> study.cards(user, params.id("topicId", false));
+            case "POST /api/flashcards/set" -> study.generateSet(user, params.id("topicId", false));
             case "POST /api/flashcards/generate" -> study.generatePrivate(user, params.id("topicId", false));
             case "GET /api/quizzes" -> quizzes.list(user, params.id("courseId", false));
             case "POST /api/quizzes/create" -> quizzes.create(user, params.id("topicId", false), params.get("title"),
                     params.get("mode"), params.number("length"));
+            case "POST /api/quizzes/delete" -> quizzes.delete(user, params.id("quizId", false));
             case "POST /api/quizzes/publish" -> quizzes.publish(user, params.id("quizId", false));
             case "POST /api/attempt/start" -> quizzes.start(user, params.id("quizId", false));
+            case "POST /api/attempt/close" -> quizzes.abandon(user,params.id("attemptId",false));
+            case "POST /api/attempt/step" -> quizzes.step(user,params.id("attemptId",false),params.number("index"),params.number("previous"),params.number("choice"));
+            case "POST /api/attempt/finish" -> quizzes.finish(user,params.id("attemptId",false),params.number("index"),params.number("choice"));
             case "POST /api/attempt/next" -> quizzes.next(user, params.id("attemptId", false));
             case "POST /api/attempt/answer" -> quizzes.answer(user, params.id("attemptId", false),
                     params.id("questionId", false), params.number("answerIndex"));
@@ -116,6 +126,10 @@ public final class Main {
             case "GET /api/progress" -> quizzes.progress(user);
             case "GET /api/teacher/results" -> quizzes.teacherReport(user, params.id("quizId", false), false);
             case "GET /api/teacher/weakTopics" -> quizzes.teacherReport(user, params.id("quizId", false), true);
+            case "GET /api/plans" -> study.weeklyPlans(user);
+            case "POST /api/plans/delete" -> study.deleteWeeklyPlan(user,params.id("planId",false));
+            case "POST /api/attempt/reset" -> quizzes.resetLearner(user);
+            case "POST /api/plans/create" -> study.createWeeklyPlan(user,params.get("title"),params.get("hours"));
             case "GET /api/plan", "POST /api/plan/generate" -> study.plan(user, params.id("courseId", false),
                     method.equals("POST"));
             case "POST /api/chat" -> study.chat(user, params.id("courseId", false), params.id("topicId", true),

@@ -23,12 +23,25 @@
 hs_err_pid*
 replay_pid*
 
+# Build output and local runtime data
+out/
+data/
 
-# Windows download metadata copied into WSL
+# Local secrets
+.env
+.env.*
+!.env.example
+
+# Personal IDE and tool settings
+.idea/
+*.iml
+.claude/
+
 *:Zone.Identifier
-
-/data/
 
 /backend/out/
 
 /.env
+
+/out/
+.dual-graph/

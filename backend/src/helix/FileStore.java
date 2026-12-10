@@ -64,7 +64,7 @@ final class FileStore {
         }
         for (int i = 0; i < data.courses.size(); i++) {
             Course x = data.courses.get(i);
-            row(out, "COURSE", x.id(), x.ownerId(), x.orgId(), enc(x.name()));
+            row(out, "COURSE", x.id(), x.ownerId(), x.orgId(), enc(x.name()), x.archived(), x.createdOn());
         }
         for (int i = 0; i < data.enrollments.size(); i++) {
             Enrollment x = data.enrollments.get(i);
@@ -72,7 +72,7 @@ final class FileStore {
         }
         for (int i = 0; i < data.topics.size(); i++) {
             Topic x = data.topics.get(i);
-            row(out, "TOPIC", x.id(), x.courseId(), enc(x.name()));
+            row(out, "TOPIC", x.id(), x.courseId(), enc(x.name()), x.archived(), x.createdOn());
         }
         for (int i = 0; i < data.documents.size(); i++) {
             Document x = data.documents.get(i);
@@ -80,23 +80,22 @@ final class FileStore {
         }
         for (int i = 0; i < data.cards.size(); i++) {
             Card x = data.cards.get(i);
-            row(out, "CARD", x.topicId(), x.ownerId(), enc(x.front()), enc(x.back()));
+            row(out, "CARD", x.topicId(), x.ownerId(), enc(x.front()), enc(x.back()), x.setNumber());
         }
         for (int i = 0; i < data.questions.size(); i++) {
             PoolQuestion entry = data.questions.get(i);
             Question x = entry.question();
             row(out, "Q", entry.ownerId(), x.id, x.topicId, x.level, x.answer, x.type(),
-                    enc(x.prompt), enc(String.join("\n", x.options)));
+                    enc(x.prompt), enc(String.join("\n", x.options)), entry.current());
         }
         for (int i = 0; i < data.quizzes.size(); i++) {
             Quiz x = data.quizzes.get(i);
             row(out, "QUIZ", x.id(), x.ownerId(), x.courseId(), x.topicId(), enc(x.title()),
                     x.mode(), x.length(), x.shared(), x.published(), ints(x.questionIds()));
         }
-        for (int i = 0; i < data.results.size(); i++) {
-            Result x = data.results.get(i);
-            row(out, "RESULT", x.id(), x.studentId(), x.quizId(), x.topicId(), x.earned(),
-                    x.possible(), x.answered(), x.correct(), x.readiness());
+        for (int i = 0; i < data.weeklyPlans.size(); i++) {
+            WeeklyPlan x = data.weeklyPlans.get(i);
+            row(out,"WEEK",x.ownerId(),enc(x.title()),x.minutes(),enc(x.sessions()),enc(x.guidance()),x.id());
         }
         for (int i = 0; i < data.plans.size(); i++) {
             Plan x = data.plans.get(i);
@@ -118,12 +117,12 @@ final class FileStore {
                 };
                 data.users.add(user);
             }
-            case "COURSE" -> data.courses.add(new Course(num(c, 1), num(c, 2), num(c, 3), dec(c[4])));
+            case "COURSE" -> data.courses.add(new Course(num(c, 1), num(c, 2), num(c, 3), dec(c[4]), c.length > 5 && Boolean.parseBoolean(c[5]), c.length > 6 ? c[6] : ""));
             case "ENROL" -> data.enrollments.add(new Enrollment(num(c, 1), num(c, 2)));
-            case "TOPIC" -> data.topics.add(new Topic(num(c, 1), num(c, 2), dec(c[3])));
+            case "TOPIC" -> data.topics.add(new Topic(num(c, 1), num(c, 2), dec(c[3]), c.length>4 && Boolean.parseBoolean(c[4]),c.length>5?c[5]:""));
             case "DOC" -> data.documents.add(new Document(num(c, 1), num(c, 2), num(c, 3),
                     dec(c[4]), Extraction.valueOf(c[5]), dec(c[6])));
-            case "CARD" -> data.cards.add(new Card(num(c, 1), num(c, 2), dec(c[3]), dec(c[4])));
+            case "CARD" -> data.cards.add(new Card(num(c, 1), num(c, 2), dec(c[3]), dec(c[4]), c.length>5 ? num(c,5) : 0));
             case "Q" -> {
                 int id = num(c, 2), topic = num(c, 3), level = num(c, 4), answer = num(c, 5);
                 Question question = switch (c[6]) {
@@ -131,13 +130,13 @@ final class FileStore {
                     case "TF" -> new TrueFalseQuestion(id, topic, level, dec(c[7]), answer);
                     default -> throw new IOException("Unknown question type");
                 };
-                data.questions.add(new PoolQuestion(num(c, 1), question));
+                data.questions.add(new PoolQuestion(num(c, 1), question, c.length < 10 || Boolean.parseBoolean(c[9])));
             }
             case "QUIZ" -> data.quizzes.add(new Quiz(num(c, 1), num(c, 2), num(c, 3), num(c, 4),
                     dec(c[5]), Mode.valueOf(c[6]), num(c, 7), Boolean.parseBoolean(c[8]),
                     Boolean.parseBoolean(c[9]), readInts(c[10])));
-            case "RESULT" -> data.results.add(new Result(num(c, 1), num(c, 2), num(c, 3), num(c, 4),
-                    num(c, 5), num(c, 6), num(c, 7), num(c, 8), c.length > 9 ? num(c, 9) : -1));
+            case "RESULT" -> { /* Legacy scores expire when the server restarts. */ }
+            case "WEEK" -> data.weeklyPlans.add(new WeeklyPlan(c.length>6?num(c,6):data.id(),num(c,1),dec(c[2]),num(c,3),dec(c[4]),dec(c[5])));
             case "PLAN" -> data.plans.add(new Plan(num(c, 1), num(c, 2), dec(c[3])));
             default -> throw new IOException("Unknown data row");
         }
