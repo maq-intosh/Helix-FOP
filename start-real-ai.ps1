@@ -37,9 +37,9 @@ $filled = $null
 # 2. Build the Java server.
 Write-Host "Building Helix..."
 New-Item -ItemType Directory -Force out | Out-Null
-& javac -nowarn -encoding UTF-8 -cp "out;.;lib/*" -d out backend/src/helix/*.java backend/test/helix/*.java 2>$null
+& javac -nowarn -encoding UTF-8 -cp "lib/*" -d out backend/src/helix/*.java backend/test/helix/*.java
 if ($LASTEXITCODE -ne 0) {
-    Write-Host "Build failed. Run: javac -d out backend/src/helix/*.java backend/test/helix/*.java" -ForegroundColor Red
+    Write-Host 'Build failed. Rebuild with: javac -nowarn -encoding UTF-8 -cp "lib/*" -d out backend/src/helix/*.java backend/test/helix/*.java' -ForegroundColor Red
     exit 1
 }
 

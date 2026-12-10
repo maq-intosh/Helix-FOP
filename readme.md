@@ -9,15 +9,29 @@ Helix uses two AIs: **Google Gemini** turns uploads into flashcards, quiz questi
    - `HELIX_GEMINI_API_KEY=` a Gemini API key from aistudio.google.com → Get API key
 
    `.env` is git-ignored. Never commit it, and never paste a key into code or chat.
-2. From the project folder (Java 17 or later), run:
+2. From the project folder (Java 17 or later), start Helix with the launcher for your platform:
 
-```powershell
-powershell -ExecutionPolicy Bypass -File .\start-real-ai.ps1
-```
+   **Windows (PowerShell):**
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\start-real-ai.ps1
+   ```
+
+   **Linux/macOS/WSL:**
+   ```bash
+   ./start-real-ai.sh
+   ```
+   If opening the app from a Windows browser while it runs in WSL, use `HELIX_HOST=0.0.0.0 ./start-real-ai.sh`.
+
+   Both launchers build the project with the required SQLite jars and start it on port 8081. To build and run manually:
+   ```bash
+   javac -encoding UTF-8 -cp "lib/*" -d out backend/src/helix/*.java backend/test/helix/*.java
+   java -cp "out:.:lib/*" helix.Main 8081 data frontend
+   ```
+   On Windows, use `java -cp "out;.;lib/*" helix.Main 8081 data frontend` for the run command.
 
 3. Open http://127.0.0.1:8081. Press Ctrl+C in that window to stop.
 
-Models and which AI does which job can be changed in `.env`. Data is saved in the `data` folder.
+Models and which AI does which job can be changed in `.env`. Data now lives in `data/helix.db`; on first run, an existing `data/helix.txt` is imported once.
 
 Demo accounts (password `HelixDemo42`): `teacher@demo.edu`, `student@demo.edu`, `personal@example.com`.
 
