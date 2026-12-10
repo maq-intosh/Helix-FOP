@@ -151,6 +151,9 @@ final class StudyService {
         Extraction status;
         try {
             extracted = ContentExtractor.extract(type, bytes);
+            if (type.equals("pdf") || type.equals("mp4")) {
+                extracted=aiCall(provider -> provider.readMedia(type.equals("pdf")?"application/pdf":"video/mp4",bytes));
+            }
             status = extracted.isBlank() ? Extraction.NO_TEXT : Extraction.OK;
         } catch (ExtractionException error) {
             status = Extraction.FAILED;
@@ -249,17 +252,20 @@ final class StudyService {
             fronts[used++] = card.front().strip();
         }
         if (last>=5) throw new ApiException(409,"This topic already has five flashcard sets.");
-        StudyAi.DraftCard[] generated = aiCall(provider -> provider.deck(topic.name(),source,previous.toString()));
         Card[] fresh = new Card[10];
         int n = 0;
-        if (generated != null) for (StudyAi.DraftCard card : generated) {
-            if (card == null || !validText(card.front(),2000) || !validText(card.back(),2000)) continue;
-            boolean duplicate = false;
-            for (int i=0;i<used;i++) if (fronts[i].equalsIgnoreCase(card.front().strip())) duplicate = true;
-            if (duplicate) continue;
-            fronts[used++] = card.front().strip();
-            fresh[n++] = new Card(topicId,user.id,card.front(),card.back(),last+1);
-            if (n == fresh.length) break;
+        for (int batch=0; batch<2 && n<fresh.length; batch++) {
+            StudyAi.DraftCard[] generated = aiCall(provider -> provider.deck(topic.name(),source,previous.toString()));
+            if (generated != null) for (StudyAi.DraftCard card : generated) {
+                if (card == null || !validText(card.front(),2000) || !validText(card.back(),2000)) continue;
+                boolean duplicate = false;
+                for (int i=0;i<used;i++) if (fronts[i].equalsIgnoreCase(card.front().strip())) duplicate = true;
+                if (duplicate) continue;
+                previous.append(card.front()).append('\n');
+                fronts[used++] = card.front().strip();
+                fresh[n++] = new Card(topicId,user.id,card.front(),card.back(),last+1);
+                if (n == fresh.length) break;
+            }
         }
         if (n != 10) throw new AIServiceException("The AI returned too few distinct cards. Try again.");
         data().cards.requireRoom(10);
@@ -443,7 +449,7 @@ final class StudyService {
         course(user, courseId);
         if (topicId != 0 && topic(user, topicId).courseId() != courseId) throw new AccessDeniedException();
         String prompt = required(message, "Message", 2000);
-        StringBuilder source = new StringBuilder(context(courseId, topicId));
+        StringBuilder source = new StringBuilder(context(courseId, topicId, prompt));
         addChatStudyMaterial(source, user, courseId, topicId);
         if (source.toString().isBlank()) {
             return "{\"reply\":\"Choose a topic with study material or add a readable document first.\"}";
@@ -503,8 +509,28 @@ final class StudyService {
     }
 
     private String context(int courseId, int topicId) {
+        return context(courseId,topicId,"");
+    }
+
+    private String context(int courseId, int topicId,String prompt) {
         StringBuilder value = new StringBuilder();
-        for (int i = 0; i < data().documents.size() && value.length() < CONTEXT_LIMIT; i++) {
+        // Reserve space for a matching passage even when newer slides exhaust the general context.
+        int best=0;
+        String passage="";
+        String[] words=prompt.toLowerCase(java.util.Locale.ROOT).split("[^\\p{L}\\p{N}]+");
+        if(!prompt.isBlank()) for(int i=data().documents.size()-1;i>=0;i--){
+            Document d=data().documents.get(i);
+            if(d.status()!=Extraction.OK || !matches(d.topicId(),courseId,topicId))continue;
+            for(int start=0;start<d.text().length();start+=900){
+                String excerpt=d.text().substring(start,Math.min(start+1200,d.text().length()));
+                String lower=excerpt.toLowerCase(java.util.Locale.ROOT);
+                int score=0;
+                for(String word:words)if(word.length()>=3 && lower.contains(word))score+=word.length();
+                if(score>best){best=score;passage="Source: "+d.filename()+"\n"+excerpt+"\n";}
+            }
+        }
+        append(value,passage);
+        for (int i = data().documents.size()-1; i >= 0 && value.length() < CONTEXT_LIMIT; i--) {
             Document doc = data().documents.get(i);
             if (doc.status() == Extraction.OK && matches(doc.topicId(), courseId, topicId)) {
                 append(value, "\nSource: " + doc.filename() + "\n");

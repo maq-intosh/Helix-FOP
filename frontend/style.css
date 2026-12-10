@@ -464,3 +464,6 @@ footer .line { align-items: center; }
 .chat-bubble.mine{align-self:flex-end;background:var(--mint);border-radius:1rem 1rem .2rem 1rem}
 .chat-composer{display:flex;align-items:end;gap:.7rem}.chat-composer label{flex:1}.chat-composer textarea{min-height:3rem;resize:vertical}
 @media(prefers-reduced-motion:reduce){.profile-panel{transition:none}}
+
+.studio > span {font:italic 1.1rem Georgia,serif;color:color-mix(in srgb,var(--mint) 30%,white);}
+.arc-avatar {display:inline-grid;place-items:center;background:var(--mint);border-radius:50%;width:1.5em;height:1.5em;font-size:.65em;vertical-align:middle;margin-right:.5em;}

@@ -266,7 +266,7 @@ public final class AiAdapterTest {
             call("POST", "quizzes/create", "topicId=" + topicId + "&title=AI+Quiz&mode=HARD&length=6&token=" + personal, 200);
 
             String video = call("POST", "upload?topicId=" + topicId + "&filename=lecture.mp4&token=" + personal, "fake mp4", 200);
-            check(video.contains("\"generation\":\"NOT_RUN\""), "MP4 waits for a transcript");
+            check(video.contains("\"generation\":\"READY\"") && fake.lastBody.contains("Media lesson"), "MP4 automatically supplies study context");
             String transcript = call("POST", "documents/transcript?documentId=" + number(video, "id") + "&token=" + personal,
                     "Transcript: wrap-around groups join the left and right edges.", 200);
             check(transcript.contains("\"generation\":\"READY\""), "Transcript feeds the same generation workflow");
@@ -472,6 +472,7 @@ public final class AiAdapterTest {
         }
 
         static String scripted(String request) {
+            if (request.contains("inlineData")) return "Media lesson: wrap-around groups join opposite edges.";
             if (request.contains("<material>")) return generation("");
             if (request.contains("<course_material>")) {
                 return "Priority: High - K-Maps\nWhat to learn: grouping rules.\nWhat to practise: 4-variable maps.";
