@@ -332,8 +332,7 @@ async function render() {
     }, signup ? "Create account" : "Sign in", async data => {
       if (signup) {
         if (data.password !== data.confirm) throw Error("Passwords must match.");
-        delete data.confirm; await api("register",data); go("login");
-        return;
+        delete data.confirm; await api("register",data);
       }
       const identity = await api("login",data);
       clearSession(); token=identity.token; user=identity; sessionStorage.setItem("arc-token",token);
@@ -511,6 +510,7 @@ async function render() {
     go(teacher?"quizzes":topic?"materials":"topics");
   }else if(page==="chat"){
     const shell=panel("Arc I");shell.classList.add("chat-shell");
+    const robot=el("span","🤖","arc-avatar");robot.setAttribute("aria-hidden","true");shell.querySelector("h2").prepend(robot);
     const messages=el("div",null,"chat-log");messages.setAttribute("role","log");shell.append(messages);
     function bubble(text,mine){
       const message=el("p",text,"chat-bubble"+(mine?" mine":""));messages.append(message);
@@ -534,7 +534,9 @@ async function render() {
       const deadline=setTimeout(()=>controller.abort(),15000);
       try {
         const r=await api("chat",{...d,courseId:course.id,...(topic?{topicId:topic.id}:{})},undefined,controller.signal);
-        reply.textContent=r.reply;history.push({text:r.reply,mine:false});messages.scrollTop=messages.scrollHeight;
+        reply.textContent=r.reply;
+        if(!matchMedia("(prefers-reduced-motion: reduce)").matches)
+          reply.animate([{opacity:.25,transform:"translateY(4px)"},{opacity:1,transform:"none"}],{duration:260});history.push({text:r.reply,mine:false});messages.scrollTop=messages.scrollHeight;
       } catch(error) {
         if(controller.signal.aborted || error.status===504){
           reply.remove();notice("The server is busy. Please try again.");
@@ -551,7 +553,7 @@ async function render() {
     const notes=sectionBox("Add notes");
     if(course.canEdit){
       const f=form("Upload notes",f=>{
-        f.append(el("p","Accepted files: TXT, DOCX, PPTX, PDF and MP4. For PDF, paste the source text after upload. For MP4, add a transcript.","note"));
+        f.append(el("p","Accepted files: TXT, DOCX, PPTX, PDF and MP4. Up to 10 MB. Arc sends PDF and MP4 files to Gemini to read the lesson.","note"));
         const input=field(f,"Choose a file","file","file");input.accept=".txt,.docx,.pptx,.pdf,.mp4";
         input.classList.add("file-input");
         const picker=el("span",null,"file-picker"), caption=el("span","No file chosen","note");
@@ -567,7 +569,7 @@ async function render() {
         };
       },"Upload",async(_,f)=>{
         const file=f.elements.file.files[0], r=await api("upload",{topicId:topic.id,filename:file.name},file);
-        await render();if(r.generation==="UNAVAILABLE")notice("Your notes were saved. Demo AI is unavailable; credits may be exhausted.");
+        await render();if(r.status!=="OK")notice("This file has no readable lesson text. Try a text-based export.");else if(r.generation==="UNAVAILABLE")notice("Your notes were saved. Demo AI is unavailable; credits may be exhausted.");
       });f.querySelector("h2").remove();notes.append(f);
     const docs=await get("documents",{topicId:topic.id});if(!docs)return;
     notes.append(el("p",docs.map(d=>d.filename).join(" · ")||"No files uploaded yet.","note"));
