@@ -1,9 +1,7 @@
 package helix;
 
 import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.nio.charset.StandardCharsets;
+import java.util.Map;
 import java.time.Duration;
 
 /**
@@ -36,11 +34,9 @@ final class GeminiClient implements ModelClient {
     }
 
     private final Settings settings;
-    private final HttpClient client;
 
     GeminiClient(Settings settings) {
         this.settings = settings;
-        this.client = ProviderHttp.client(settings.timeout());
     }
 
     Settings settings() { return settings; }
@@ -62,17 +58,14 @@ final class GeminiClient implements ModelClient {
     }
 
     private String request(String system,String parts,Duration timeout) {
-        if (settings.problem() != null) throw new AIServiceException(settings.problem());
         String body = "{\"systemInstruction\":{\"parts\":[{\"text\":" + Json.quote(system) + "}]}"
                 + ",\"contents\":[{\"role\":\"user\",\"parts\":[" + parts + "]}]"
                 + ",\"generationConfig\":{\"maxOutputTokens\":" + MAX_TOKENS + "}}";
-        HttpRequest request = HttpRequest.newBuilder(settings.endpoint())
-                .timeout(timeout)
-                .header("content-type", "application/json")
-                .header("x-goog-api-key", settings.apiKey())
-                .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8))
-                .build();
-        return replyText(ProviderHttp.send(client, request, label()));
+        boolean configured = settings.problem() == null;
+        AIHelper helper = new AIHelper(label(), configured ? settings.endpoint() : null,
+                configured ? Map.of("x-goog-api-key", settings.apiKey()) : Map.of(),
+                timeout, GeminiClient::replyText, settings.problem());
+        return helper.ask(body);
     }
 
     /** Joins the text parts of the first candidate; thought parts are skipped, safety blocks are refusals. */

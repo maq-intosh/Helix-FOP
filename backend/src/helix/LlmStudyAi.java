@@ -10,7 +10,7 @@ import java.util.Arrays;
 import java.util.function.Function;
 
 /**
- * Server-side StudyAi adapter that uses two AI providers, built on java.net.http.HttpClient.
+ * Server-side StudyAi adapter that uses two AI providers, built on java.net.HttpURLConnection.
  *
  * <p>Enable it with {@code HELIX_AI_ADAPTER=helix.LlmStudyAi}. By default AI #1 (study material:
  * cards, questions, plans, feedback wording) uses Google Gemini and AI #2 (course chat) uses DeepSeek.

@@ -1,9 +1,7 @@
 package helix;
 
 import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.nio.charset.StandardCharsets;
+import java.util.Map;
 import java.time.Duration;
 
 /** DeepSeek Messages API client (POST /v1/messages, key in the x-api-key header). */
@@ -28,11 +26,9 @@ final class DeepSeekClient implements ModelClient {
     }
 
     private final Settings settings;
-    private final HttpClient client;
 
     DeepSeekClient(Settings settings) {
         this.settings = settings;
-        this.client = ProviderHttp.client(settings.timeout());
     }
 
     Settings settings() { return settings; }
@@ -41,19 +37,16 @@ final class DeepSeekClient implements ModelClient {
 
     @Override
     public String complete(String system, String user, String effort, Duration timeout) {
-        if (settings.problem() != null) throw new AIServiceException(settings.problem());
         String body = "{\"model\":" + Json.quote(settings.model())
                 + ",\"max_tokens\":" + MAX_TOKENS
                 + ",\"system\":" + Json.quote(system)
                 + ",\"messages\":[{\"role\":\"user\",\"content\":" + Json.quote(user) + "}]"
                 + "}";
-        HttpRequest.Builder request = HttpRequest.newBuilder(settings.endpoint())
-                .timeout(timeout)
-                .header("content-type", "application/json")
-                .header("anthropic-version", API_VERSION)
-                .header("x-api-key", settings.apiKey())
-                .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8));
-        return replyText(ProviderHttp.send(client, request.build(), label()));
+        boolean configured = settings.problem() == null;
+        AIHelper helper = new AIHelper(label(), configured ? settings.endpoint() : null,
+                configured ? Map.of("x-api-key", settings.apiKey(), "anthropic-version", API_VERSION) : Map.of(),
+                timeout, DeepSeekClient::replyText, settings.problem());
+        return helper.ask(body);
     }
 
     /** Joins the text blocks of a Messages API reply; thinking and other blocks are skipped. */
