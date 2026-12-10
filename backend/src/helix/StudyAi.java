@@ -7,6 +7,10 @@ public interface StudyAi {
     record Material(DraftCard[] cards, DraftQuestion[] questions) {}
 
     default String readMedia(String mime, byte[] bytes) { return ""; }
+    default DraftQuestion[] quiz(String topic,String source,String mode,int[] counts,String previous) {
+        return generate(topic,source).questions();
+    }
+    default DraftCard[] uploadCards(String topic,String source){return generate(topic,source).cards();}
     Material generate(String topic, String text);
     default DraftCard[] deck(String topic, String material, String previous) {
         return generate(topic,material).cards();

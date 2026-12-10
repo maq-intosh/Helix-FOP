@@ -180,6 +180,33 @@ final class StudyService {
         return documentJson(doc, autoGenerate(user, topic, doc));
     }
 
+    String deleteDocument(User user,int id) {
+        for(int i=0;i<data().documents.size();i++){
+            Document doc=data().documents.get(i);
+            if(doc.id()!=id) continue;
+            Topic topic=topic(user,doc.topicId());
+            if(!user.canEdit(course(user,topic.courseId())))throw new AccessDeniedException();
+            Path original=store.root.resolve("uploads").resolve("doc-"+id+"."+ContentExtractor.type(doc.filename()));
+            Path staged=original.resolveSibling(original.getFileName()+".removing");
+            try {
+                boolean exists=Files.exists(original);
+                if(exists)Files.move(original,staged);
+                data().documents.remove(i);
+                // Older pools have no document IDs. Keep issued quizzes but rebuild future pools from remaining notes.
+                retireQuestions(topic.id());
+                for(int j=data().cards.size()-1;j>=0;j--){
+                    Card card=data().cards.get(j);
+                    if(card.topicId()==topic.id() && card.setNumber()==0)data().cards.remove(j);
+                }
+                try {store.save();}
+                catch(DataFileException error){if(exists)Files.move(staged,original);throw error;}
+                if(exists)Files.delete(staged);
+                return "{}";
+            } catch(IOException error){throw new DataFileException(error);}
+        }
+        throw new MissingRecordException("Document");
+    }
+
     String attachTranscript(User user, int documentId, byte[] bytes) {
         for (int i = 0; i < data().documents.size(); i++) {
             Document doc = data().documents.get(i);
@@ -284,64 +311,97 @@ final class StudyService {
     private void applyMaterial(Topic topic, int owner, String text) {
         if (text.isBlank()) throw new AIServiceException("Add readable course material first.");
         String input = text.substring(0, Math.min(text.length(), CONTEXT_LIMIT));
-        StudyAi.Material batch = aiCall(provider -> provider.generate(topic.name(), input));
-        validateBatch(batch);
+        StudyAi.DraftCard[] cards=aiCall(provider -> provider.uploadCards(topic.name(),input));
+        if(cards==null || cards.length<8 || cards.length>15)throw new AIServiceException("AI returned too few usable flashcards.");
+        for(StudyAi.DraftCard card:cards) if(card==null || !validText(card.front(),2000) || !validText(card.back(),2000))
+            throw new AIServiceException("AI returned an invalid flashcard.");
         int replaced = 0;
         for (int i = 0; i < data().cards.size(); i++) {
             Card card = data().cards.get(i);
             if (card.setNumber() == 0 && card.topicId() == topic.id() && card.ownerId() == owner) replaced++;
         }
-        data().cards.requireRoom(Math.max(0, batch.cards().length - replaced));
-        data().questions.requireRoom(batch.questions().length);
+        data().cards.requireRoom(Math.max(0, cards.length - replaced));
         for (int i = data().cards.size() - 1; i >= 0; i--) {
             Card card = data().cards.get(i);
             if (card.setNumber() == 0 && card.topicId() == topic.id() && card.ownerId() == owner) data().cards.remove(i);
         }
-        for (StudyAi.DraftCard card : batch.cards()) {
+        for (StudyAi.DraftCard card : cards) {
             data().cards.add(new Card(topic.id(), owner, card.front(), card.back()));
-        }
-        for (StudyAi.DraftQuestion draft : batch.questions()) {
-            Question question = draft.type().equals("TF")
-                    ? new TrueFalseQuestion(data().id(), topic.id(), draft.level(), draft.prompt(), draft.answerIndex())
-                    : new MultipleChoiceQuestion(data().id(), topic.id(), draft.level(), draft.prompt(),
-                            draft.options().clone(), draft.answerIndex());
-            data().questions.add(new PoolQuestion(owner, question));
         }
         store.save();
     }
 
-    private static void validateBatch(StudyAi.Material batch) {
-        if (batch == null || batch.cards() == null || batch.questions() == null
-                || batch.cards().length < 8 || batch.cards().length > 15 || batch.questions().length > 100) {
-            throw new AIServiceException("AI returned an incomplete study set.");
+    private void addQuestion(int topicId,int owner,StudyAi.DraftQuestion draft){
+            Question question = draft.type().equals("TF")
+                    ? new TrueFalseQuestion(data().id(), topicId, draft.level(), draft.prompt(), draft.answerIndex())
+                    : new MultipleChoiceQuestion(data().id(), topicId, draft.level(), draft.prompt(),
+                            draft.options().clone(), draft.answerIndex());
+            data().questions.add(new PoolQuestion(owner, question));
+    }
+
+    int[] generateQuiz(Topic topic,int owner,Mode mode,int length){
+        StringBuilder source=new StringBuilder();
+        for(int i=0;i<data().documents.size();i++){
+            Document d=data().documents.get(i);
+            if(d.topicId()!=topic.id() || d.status()!=Extraction.OK || d.text().isBlank())continue;
+            source.append("\nSource: ").append(d.filename()).append('\n').append(d.text());
         }
-        for (StudyAi.DraftCard card : batch.cards()) {
-            if (card == null || !validText(card.front(), 2000) || !validText(card.back(), 2000)) {
-                throw new AIServiceException("AI returned an invalid flashcard.");
+        if(source.isEmpty())throw new InvalidInputException("Upload readable notes for this topic first.");
+        String material=source.toString();
+        int[] needed=new int[5];
+        if(mode==Mode.DYNAMIC){
+            for(int level=1;level<=5;level++){
+                int turns=Math.max(0,length-Math.abs(level-3));
+                needed[level-1]=(level==1||level==5)?turns:(turns+1)/2;
+            }
+        }else needed[mode==Mode.EASY?0:mode==Mode.MEDIUM?1:2]=length;
+        int total=0;
+        for(int n:needed)total+=n;
+        data().questions.requireRoom(total);
+        StudyAi.DraftQuestion[] accepted=new StudyAi.DraftQuestion[total];
+        String[] keys=new String[data().questions.size()+total];
+        int keyCount=0;
+        StringBuilder avoid=new StringBuilder();
+        for(int i=data().questions.size()-1;i>=0;i--){
+            PoolQuestion row=data().questions.get(i);
+            if(row.question().topicId==topic.id() && (row.ownerId()==owner || row.ownerId()==0)){
+                keys[keyCount++]=questionKey(row.question().prompt);
+                if(avoid.length()<12000)avoid.append(row.question().prompt).append('\n');
             }
         }
-        int[] count = new int[3];
-        for (StudyAi.DraftQuestion question : batch.questions()) {
-            if (question == null || question.level() < 1 || question.level() > 3
-                    || !validText(question.prompt(), 2000) || question.answerIndex() < 0) {
-                throw new AIServiceException("AI returned an invalid question.");
+        int count=0;
+        for(int tries=0;count<total && tries<(total+19)/20+3;tries++){
+            int[] request=needed.clone();int budget=20;
+            for(int i=0;i<request.length;i++){request[i]=Math.min(request[i],budget);budget-=request[i];}
+            StudyAi.DraftQuestion[] batch=aiCall(provider->provider.quiz(topic.name(),material,mode.name(),request,avoid.toString()));
+            for(StudyAi.DraftQuestion q:batch){
+                if(q.level()<1 || q.level()>5 || needed[q.level()-1]==0)continue;
+                String key=questionKey(q.prompt());
+                boolean duplicate=false;
+                for(int i=0;i<keyCount;i++)if(similarQuestion(key,keys[i])){duplicate=true;break;}
+                if(duplicate)continue;
+                keys[keyCount++]=key;accepted[count++]=q;needed[q.level()-1]--;avoid.append(q.prompt()).append('\n');
             }
-            if ("TF".equals(question.type()) && question.answerIndex() <= 1) {
-                count[question.level() - 1]++;
-                continue;
-            }
-            if (!"MC".equals(question.type()) || question.options() == null || question.options().length != 4
-                    || question.answerIndex() > 3) throw new AIServiceException("AI returned invalid answer choices.");
-            for (String option : question.options()) {
-                if (!validText(option, 1000) || option.contains("\n") || option.contains("\r")) {
-                    throw new AIServiceException("AI returned invalid answer choices.");
-                }
-            }
-            count[question.level() - 1]++;
         }
-        for (int levelTotal : count) {
-            if (levelTotal < 5) throw new AIServiceException("AI returned too few questions at one difficulty.");
+        if(count!=total)throw new ApiException(409,"The notes did not yield enough distinct questions. Choose a shorter quiz or add more examples to this topic.");
+        int[] ids=new int[total];
+        for(int i=0;i<total;i++){ids[i]=data().nextId;addQuestion(topic.id(),owner,accepted[i]);}
+        return ids;
+    }
+
+    private static String questionKey(String text){
+        return text.toLowerCase(java.util.Locale.ROOT).replaceAll("[?,.!:;]"," ").strip().replaceAll("\\s+"," ");
+    }
+    private static boolean similarQuestion(String a,String b){
+        if(a.equals(b))return true;
+        String[] words=a.split(" "),other=b.split(" ");
+        if(Math.min(words.length,other.length)<7)return false;
+        int common=0;
+        boolean[] matched=new boolean[other.length];
+        for(String word:words)for(int i=0;i<other.length;i++)if(!matched[i] && word.equals(other[i])){
+            matched[i]=true;common++;break;
         }
+        return 2.0*common/(words.length+other.length)>=0.88;
     }
 
     String weeklyPlans(User user) {

@@ -24,14 +24,20 @@ final class StudyMaterialParser {
     private StudyMaterialParser() {}
 
     static StudyAi.Material parse(String reply) {
+        return parse(reply,true,true);
+    }
+
+    static StudyAi.Material parse(String reply,boolean needCards,boolean needBalancedQuestions) {
+        int limit=needBalancedQuestions?MAX_PER_LEVEL:25;
+        int bands=needBalancedQuestions?3:5;
         if (reply == null || reply.isBlank()) throw new AIServiceException("AI returned no study material.");
         StudyAi.DraftCard[] cards = new StudyAi.DraftCard[MAX_CARDS];
         String[] cardKeys = new String[MAX_CARDS];
         int cardCount = 0;
-        StudyAi.DraftQuestion[] questions = new StudyAi.DraftQuestion[MAX_PER_LEVEL * 3];
-        String[] questionKeys = new String[MAX_PER_LEVEL * 3];
+        StudyAi.DraftQuestion[] questions = new StudyAi.DraftQuestion[limit * bands];
+        String[] questionKeys = new String[limit * bands];
         int questionCount = 0;
-        int[] perLevel = new int[3];
+        int[] perLevel = new int[bands];
 
         String[] lines = reply.split("\\R", MAX_LINES + 1);
         int usable = Math.min(lines.length, MAX_LINES);
@@ -53,7 +59,7 @@ final class StudyMaterialParser {
                     if (f.length != 8) continue;
                     int level = level(f[1]);
                     int answer = letter(f[7]);
-                    if (level == 0 || answer < 0 || perLevel[level - 1] == MAX_PER_LEVEL) continue;
+                    if (level == 0 || level>bands || answer < 0 || perLevel[level - 1] == limit) continue;
                     if (!field(f[2], MAX_FIELD)) continue;
                     String[] options = { f[3], f[4], f[5], f[6] };
                     if (!distinctOptions(options)) continue;
@@ -67,7 +73,7 @@ final class StudyMaterialParser {
                     if (f.length != 4) continue;
                     int level = level(f[1]);
                     int answer = truth(f[3]);
-                    if (level == 0 || answer < 0 || perLevel[level - 1] == MAX_PER_LEVEL) continue;
+                    if (level == 0 || level>bands || answer < 0 || perLevel[level - 1] == limit) continue;
                     if (!field(f[2], MAX_FIELD)) continue;
                     String key = key(f[2]);
                     if (contains(questionKeys, questionCount, key)) continue;
@@ -79,8 +85,8 @@ final class StudyMaterialParser {
             }
         }
 
-        if (cardCount < MIN_CARDS) throw new AIServiceException("AI returned too few usable flashcards.");
-        for (int i = 0; i < 3; i++) {
+        if (needCards && cardCount < MIN_CARDS) throw new AIServiceException("AI returned too few usable flashcards.");
+        for (int i = 0; needBalancedQuestions && i < 3; i++) {
             if (perLevel[i] < MIN_PER_LEVEL) {
                 throw new AIServiceException("AI returned too few usable questions at difficulty " + (i + 1) + ".");
             }
@@ -125,6 +131,8 @@ final class StudyMaterialParser {
             case "1" -> 1;
             case "2" -> 2;
             case "3" -> 3;
+            case "4" -> 4;
+            case "5" -> 5;
             default -> 0;
         };
     }

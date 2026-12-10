@@ -279,6 +279,7 @@ function createQuizDialog(topics,teacher){
     field(f,"Quiz title","title").maxLength=120;
     field(f,"Difficulty","mode","text",[["EASY","Low"],["MEDIUM","Medium"],["HARD","High"],["DYNAMIC","Dynamic"]]);
     const n=field(f,"Questions","length","number");n.min=1;n.max=25;n.value=5;
+    f.append(el("p","Questions are generated from this topic’s uploaded notes when you create the quiz.","note"));
   },"Create quiz",async data=>{
     const q=await api("quizzes/create",data);d.close();
     if(teacher){
@@ -595,7 +596,16 @@ async function render() {
         await render();if(r.status!=="OK")notice("This file has no readable lesson text. Try a text-based export.");else if(r.generation==="UNAVAILABLE")notice("Your notes were saved. Demo AI is unavailable; credits may be exhausted.");
       });f.querySelector("h2").remove();notes.append(f);
     const docs=await get("documents",{topicId:topic.id});if(!docs)return;
-    notes.append(el("p",docs.map(d=>d.filename).join(" · ")||"No files uploaded yet.","note"));
+    if(!docs.length)notes.append(el("p","No files uploaded yet.","note"));
+    for(const doc of docs){
+      const row=el("div",null,"upload-entry");notes.append(row);
+      row.append(el("span",doc.filename,"note"));
+      const remove=button("×",async()=>{
+        if(!confirm("Remove "+doc.filename+"? Existing quizzes and saved flashcard sets will be kept. Future quizzes will use the remaining notes."))return;
+        await api("documents/delete",{documentId:doc.id});await render();
+      },row);
+      remove.className="remove-upload";remove.setAttribute("aria-label","Remove "+doc.filename);remove.title="Remove file";
+    }
     for(const doc of docs)if(doc.status==="NO_TEXT" && /\.(pdf|mp4)$/i.test(doc.filename) && course.canEdit){
       const label=/pdf$/i.test(doc.filename)?"Source text":"Transcript";
       notes.append(form(label+" for "+doc.filename,f=>field(f,label,"text","textarea"),"Save text",async data=>{

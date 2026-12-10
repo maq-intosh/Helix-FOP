@@ -103,6 +103,7 @@ public final class Main {
             case "POST /api/topics/create" -> study.createTopic(user, params.id("courseId", false), params.get("name"));
             case "GET /api/documents" -> study.documents(user, params.id("topicId", false));
             case "GET /api/documents/text" -> study.documentText(user, params.id("documentId", false));
+            case "POST /api/documents/delete" -> study.deleteDocument(user,params.id("documentId",false));
             case "POST /api/upload" -> study.upload(user, params.id("topicId", false), params.get("filename"),
                     body(exchange, ContentExtractor.MAX_UPLOAD));
             case "POST /api/documents/transcript" -> study.attachTranscript(user, params.id("documentId", false),
