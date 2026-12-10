@@ -10,6 +10,8 @@ final class QuizService {
         final int id, userId;
         final Quiz quiz;
         final int[] answeredIds;
+        final int[] shown, choices;
+        int delivered;
         final int[] seen = new int[3];
         final int[] right = new int[3];
         int answered, correct, earned, possible, pendingId;
@@ -21,6 +23,8 @@ final class QuizService {
             this.userId = userId;
             this.quiz = quiz;
             answeredIds = new int[quiz.length()];
+            shown = new int[quiz.length()]; choices = new int[quiz.length()];
+            java.util.Arrays.fill(choices,-1);
             difficulty = switch (quiz.mode()) {
                 case EASY -> 1;
                 case MEDIUM, DYNAMIC -> 2;
@@ -48,7 +52,7 @@ final class QuizService {
         StringBuilder response = new StringBuilder("[");
         for (int i = 0; i < data().quizzes.size(); i++) {
             Quiz quiz = data().quizzes.get(i);
-            if (quiz.courseId() == courseId && visible(user, quiz)) Json.add(response, quizJson(quiz));
+            if (quiz.courseId() == courseId && study.activeTopic(quiz.topicId()) && visible(user, quiz)) Json.add(response, quizJson(quiz));
         }
         return response.append(']').toString();
     }
@@ -56,6 +60,7 @@ final class QuizService {
     String create(User user, int topicId, String title, String modeValue, int length) {
         Topic topic = study.topic(user, topicId);
         Course course = study.course(user, topic.courseId());
+        if (user instanceof OrgStudent) throw new AccessDeniedException();
         boolean shared = user instanceof Teacher;
         if (shared && !user.canEdit(course)) throw new AccessDeniedException();
         title = StudyService.required(title, "Quiz title", 120);
@@ -73,7 +78,7 @@ final class QuizService {
         for (int i = data().questions.size() - 1; i >= 0; i--) {
             PoolQuestion entry = data().questions.get(i);
             Question question = entry.question();
-            if (question.topicId != topicId || (entry.ownerId() != 0 && entry.ownerId() != user.id)) continue;
+            if (!entry.current() || question.topicId != topicId || (entry.ownerId() != 0 && entry.ownerId() != user.id)) continue;
             if (mode != Mode.DYNAMIC && question.level != mode.ordinal() + 1) continue;
             if (levels[question.level - 1] == length) continue;
             levels[question.level - 1]++;
@@ -107,6 +112,22 @@ final class QuizService {
         return quizJson(published);
     }
 
+    String delete(User user, int quizId) {
+        ownedShared(user, quizId);
+        for (int i = active.size() - 1; i >= 0; i--)
+            if (active.get(i).quiz.id() == quizId) active.remove(i);
+        for (int i = data().results.size() - 1; i >= 0; i--)
+            if (data().results.get(i).quizId() == quizId) data().results.remove(i);
+        for (int i = 0; i < data().quizzes.size(); i++) {
+            if (data().quizzes.get(i).id() == quizId) {
+                data().quizzes.remove(i);
+                break;
+            }
+        }
+        store.save();
+        return "{}";
+    }
+
     String start(User user, int quizId) {
         StudyService.student(user);
         Quiz quiz = quiz(quizId);
@@ -120,8 +141,72 @@ final class QuizService {
         return "{\"attemptId\":" + id + "}";
     }
 
+    String step(User user,int attemptId,int index,int previous,int choice) {
+        Attempt a=attempt(user,attemptId);
+        if(a.answered!=0 || a.pendingId!=0 || index<0 || index>=a.shown.length || index>a.delivered)
+            throw new InvalidInputException("Choose an available question.");
+        if(previous>=0) {
+            if(previous>=a.delivered) throw new InvalidInputException("Unknown question.");
+            Question q=question(a.shown[previous]);
+            if(choice<0 || choice>=q.options.length) throw new InvalidInputException("Choose one answer.");
+            a.choices[previous]=choice;
+        }
+        if(index==a.delivered) {
+            int level=a.difficulty;
+            if(index>0) {
+                if(a.choices[index-1]<0) throw new InvalidInputException("Answer this question before continuing.");
+                Question prior=question(a.shown[index-1]);
+                if(a.quiz.mode()==Mode.DYNAMIC) level=Math.min(3,Math.max(1,prior.level+(a.choices[index-1]==prior.answer?1:-1)));
+            }
+            for(int id:a.quiz.questionIds()){
+                Question q=question(id);
+                if(q.level!=level) continue;
+                boolean used=false;
+                for(int i=0;i<index;i++) if(a.shown[i]==id) used=true;
+                if(!used){a.shown[index]=id;break;}
+            }
+            if(a.shown[index]==0) throw new ApiException(409,"No question is available at this difficulty.");
+            a.delivered++;
+        }
+        return question(a.shown[index]).clientJson();
+    }
+
+    String resetLearner(User user) {
+        StudyService.student(user);
+        for(int i=active.size()-1;i>=0;i--) if(active.get(i).userId==user.id) active.remove(i);
+        for(int i=data().results.size()-1;i>=0;i--) if(data().results.get(i).studentId()==user.id) data().results.remove(i);
+        return "{}";
+    }
+
+    String abandon(User user,int id) {
+        attempt(user,id);remove(id);return "{}";
+    }
+
+    String finish(User user,int attemptId,int index,int choice) {
+        for(int i=0;i<data().results.size();i++)
+            if(data().results.get(i).id()==attemptId) return result(user,attemptId);
+        Attempt a=attempt(user,attemptId);
+        if(a.delivered!=a.shown.length) throw new InvalidInputException("Answer every question first.");
+        step(user,attemptId,index,index,choice);
+        int correct=0;
+        int[] seen=new int[3], right=new int[3];
+
+        for(int i=0;i<a.delivered;i++) {
+            if(a.choices[i]<0) throw new InvalidInputException("Answer every question first.");
+            Question q=question(a.shown[i]);
+            boolean ok=a.choices[i]==q.answer;
+            seen[q.level-1]++;
+            if(ok){right[q.level-1]++;correct++;}
+        }
+        Result r=new Result(a.id,user.id,a.quiz.id(),a.quiz.topicId(),correct,a.delivered,a.delivered,correct,
+                a.quiz.mode()==Mode.DYNAMIC?readiness(seen,right):-1,review(a.shown,a.choices));
+        data().results.add(r);store.save();remove(attemptId);
+        return resultJson(r,"");
+    }
+
     String next(User user, int attemptId) {
         Attempt attempt = attempt(user, attemptId);
+        if (attempt.delivered>0) throw new ApiException(409,"Use the question navigator for this attempt.");
         if (attempt.pendingId != 0) return question(attempt.pendingId).clientJson();
         for (int id : attempt.quiz.questionIds()) {
             if (attempt.used(id)) continue;
@@ -144,11 +229,13 @@ final class QuizService {
         boolean correct = question.answer == index;
         int points = correct ? 1 : 0;
         boolean finished = attempt.answered + 1 == attempt.quiz.length();
+        attempt.choices[attempt.answered]=index;
+        attempt.answeredIds[attempt.answered]=questionId;
         String resultPart = "";
         if (finished) {
             Result result = new Result(attemptId, user.id, attempt.quiz.id(), attempt.quiz.topicId(),
                     attempt.earned + points, attempt.possible + 1, attempt.answered + 1,
-                    attempt.correct + points, finalReadiness(attempt, question.level, correct));
+                    attempt.correct + points, finalReadiness(attempt, question.level, correct), review(attempt.answeredIds,attempt.choices));
             data().results.add(result);
             store.save();
             remove(attemptId);
@@ -166,6 +253,16 @@ final class QuizService {
             attempt.pendingId = 0;
         }
         return "{\"correct\":" + correct + ",\"finished\":" + finished + resultPart + "}";
+    }
+
+    private String review(int[] ids,int[] choices){
+        StringBuilder rows=new StringBuilder("[");
+        for(int i=0;i<ids.length;i++){
+            Question q=question(ids[i]);
+            Json.add(rows,"{\"prompt\":"+Json.quote(q.prompt)+",\"selected\":"+Json.quote(q.options[choices[i]])
+                    +",\"answer\":"+Json.quote(q.options[q.answer])+",\"correct\":"+(choices[i]==q.answer)+"}");
+        }
+        return rows.append(']').toString();
     }
 
     String result(User user, int attemptId) {
@@ -196,7 +293,21 @@ final class QuizService {
         for (int i = 0; i < data().results.size(); i++) {
             Result result = data().results.get(i);
             if (result.quizId() != quiz.id()) continue;
-            if (!weak) Json.add(response, resultJson(result, ""));
+            boolean first = true;
+            for (int j = 0; j < i; j++) {
+                Result earlier = data().results.get(j);
+                if (earlier.quizId() == quizId && earlier.studentId() == result.studentId()) { first = false; break; }
+            }
+            if (!first) continue;
+            if (!weak) {
+                String name = "";
+                for (int j = 0; j < data().users.size(); j++) {
+                    User student = data().users.get(j);
+                    if (student.id == result.studentId()) { name = student.name; break; }
+                }
+                String row = resultJson(result, "");
+                Json.add(response, row.substring(0, row.length()-1) + ",\"studentName\":" + Json.quote(name) + "}");
+            }
             answered += result.answered();
             correct += result.correct();
         }
@@ -214,7 +325,7 @@ final class QuizService {
             Attempt attempt = active.get(i);
             if (attempt.id != id) continue;
             if (attempt.userId != user.id) throw new AccessDeniedException();
-            study.course(user, attempt.quiz.courseId());
+            study.topic(user, attempt.quiz.topicId());
             attempt.touched = System.currentTimeMillis();
             return attempt;
         }
@@ -245,7 +356,7 @@ final class QuizService {
     private Quiz quiz(int id) {
         for (int i = 0; i < data().quizzes.size(); i++) {
             Quiz quiz = data().quizzes.get(i);
-            if (quiz.id() == id) return quiz;
+            if (quiz.id() == id && study.activeTopic(quiz.topicId())) return quiz;
         }
         throw new MissingRecordException("Quiz");
     }
@@ -298,6 +409,6 @@ final class QuizService {
                 + ",\"correct\":" + result.correct() + ",\"percent\":" + result.percent()
                 + ",\"readinessPercent\":" + (result.readiness() < 0 ? "null" : result.readiness())
                 + ",\"grade\":" + (result.readiness() < 0 ? Json.quote(result.grade()) : "null") + ",\"weakTopic\":" + weak + ",\"feedback\":"
-                + Json.quote(feedback) + "}";
+                + Json.quote(feedback) + ",\"review\":" + result.review() + "}";
     }
 }

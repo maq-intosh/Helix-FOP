@@ -100,7 +100,7 @@ final class AuthService {
     static String identity(User user, String token) {
         String tokenField = token == null ? "" : ",\"token\":" + Json.quote(token);
         return "{\"name\":" + Json.quote(user.name) + ",\"accountType\":" + Json.quote(user.role().name())
-                + ",\"dashboardPage\":" + Json.quote(user.dashboard()) + ",\"canCreateCourse\":"
+                + ",\"email\":" + Json.quote(user.email) + ",\"dashboardPage\":" + Json.quote(user.dashboard()) + ",\"canCreateCourse\":"
                 + user.canCreateCourse() + tokenField + "}";
     }
 

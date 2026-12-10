@@ -30,7 +30,7 @@ public final class CoreDemo {
         check(QuizService.readiness(new int[]{1, 2, 3}, new int[]{1, 2, 2}) == 90, "Mixed-level readiness");
         check(QuizService.readiness(new int[]{0, 1, 0}, new int[]{0, 1, 0}) == 70, "Unassessed high band");
         String stale;
-        int finished;
+        int finished, reviewed;
         HttpServer first = new Main(data, Path.of("frontend"), new FixtureAi()).start(0);
         try {
             origin = "http://127.0.0.1:" + first.getAddress().getPort();
@@ -86,10 +86,12 @@ public final class CoreDemo {
             call("POST", "quizzes/publish", "quizId=" + draft + "&token=" + teacher, 200);
             check(call("GET", "quizzes?courseId=" + orgCourse + "&token=" + student, "", 200)
                     .contains("Teacher Draft"), "Published quiz visible");
-            int privateQuiz = number(call("POST", "quizzes/create", "topicId=" + orgTopic
-                    + "&title=Student+Private&mode=EASY&length=2&token=" + student, 200), "id");
+            call("POST", "quizzes/create", "topicId=" + orgTopic
+                    + "&title=Student+Private&mode=EASY&length=2&token=" + student, 403);
+            int privateQuiz = number(call("POST","quizzes/create","topicId="+ownTopic
+                    +"&title=Student+Private&mode=EASY&length=2&token="+personal,200),"id");
             check(!call("GET", "quizzes?courseId=" + orgCourse + "&token=" + teacher, "", 200)
-                    .contains("Student Private"), "Private org-student quiz hidden from teacher");
+                    .contains("Student Private"), "Private personal quiz hidden from teacher");
             call("GET", "teacher/results?quizId=" + privateQuiz + "&token=" + teacher, "", 403);
 
             int sharedQuiz = number(call("GET", "quizzes?courseId=" + orgCourse + "&token=" + student, "", 200), "id");
@@ -112,6 +114,23 @@ public final class CoreDemo {
             check(call("GET", "teacher/results?quizId=" + sharedQuiz + "&token=" + teacher, "", 200)
                     .contains("\"id\":" + finished), "Teacher sees shared quiz results");
             call("GET", "teacher/weakTopics?quizId=" + sharedQuiz + "&token=" + teacher, "", 200);
+            int nextAttempt = number(call("POST","attempt/start","quizId="+sharedQuiz+"&token="+student,200),"attemptId");
+            reviewed = nextAttempt;
+            String nav = "&attemptId="+nextAttempt+"&token="+student;
+            call("POST","attempt/step","index=0&previous=-1&choice=-1"+nav,200);
+            call("POST","attempt/finish","index=0&choice=0"+nav,400);
+            call("POST","attempt/step","index=1&previous=0&choice=1"+nav,200);
+            call("POST","attempt/step","index=0&previous=1&choice=0"+nav,200);
+            call("POST","attempt/step","index=1&previous=0&choice=0"+nav,200);
+            call("POST","attempt/step","index=2&previous=1&choice=0"+nav,200);
+            check(call("POST","attempt/finish","index=2&choice=0"+nav,200).contains("\"selected\":"),"Review includes chosen answers");
+            String report=call("GET","teacher/results?quizId="+sharedQuiz+"&token="+teacher,"",200);
+            check(report.contains("\"id\":"+finished+",") && !report.contains("\"id\":"+reviewed+","),"First completed attempt appears in class results");
+            for (int i=1;i<=5;i++)
+                check(call("POST","flashcards/set","topicId="+ownTopic+"&token="+personal,200).contains("\"setNumber\":"+i),"Stored deck "+i);
+            call("POST","flashcards/set","topicId="+ownTopic+"&token="+personal,409);
+            for(int i=0;i<3;i++)call("POST","plans/create","title=Week"+i+"&hours=3.5&token="+personal,200);
+            call("POST","plans/create","title=Extra&hours=2&token="+personal,409);
             call("POST", "logout", "token=" + personal, 200);
             call("GET", "me?token=" + personal, "", 401);
             check(Files.readString(data.resolve("helix.txt")).startsWith("HELIX|1"), "Text snapshot on disk");
@@ -131,8 +150,11 @@ public final class CoreDemo {
             check(call("GET", "plan?courseId=" + courseId + "&token=" + personal, "", 200)
                     .contains("Practice topic"), "Cached plan persists without a provider");
             call("POST", "flashcards/generate", "topicId=" + topicId + "&token=" + personal, 503);
+            check(call("GET","plans?token="+personal,"",200).contains("\"minutes\":210"),"Weekly budget survives restart");
+            check(call("GET","flashcards?topicId="+topicId+"&token="+personal,"",200).contains("\"setNumber\":5"),"Deck numbers survive restart");
             String student = login("student@demo.edu", "HelixDemo42");
-            call("GET", "attempt/result?attemptId=" + finished + "&token=" + student, "", 200);
+            call("GET","attempt/result?attemptId="+reviewed+"&token="+student,"",404);
+            call("GET", "attempt/result?attemptId=" + finished + "&token=" + student, "", 404);
         } finally {
             second.stop(0);
         }
@@ -183,6 +205,14 @@ public final class CoreDemo {
     }
 
     private static final class FixtureAi implements StudyAi {
+        private int decks;
+        public DraftCard[] deck(String topic,String source,String previous) {
+            DraftCard[] cards = new DraftCard[10];
+            if(decks>0 && !previous.contains("Set "+decks+" card 0")) throw new AssertionError("Missing previous topic prompts");
+            decks++;
+            for(int i=0;i<10;i++) cards[i]=new DraftCard("Set "+decks+" card "+i,"Answer "+i);
+            return cards;
+        }
         public Material generate(String topic, String text) {
             DraftCard[] cards = new DraftCard[8];
             DraftQuestion[] questions = new DraftQuestion[15];
