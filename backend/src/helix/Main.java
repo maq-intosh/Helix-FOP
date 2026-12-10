@@ -153,6 +153,7 @@ public final class Main {
             case "/app.js" -> { filename = "app.js"; contentType = "text/javascript"; }
             case "/practice.html" -> { filename = "practice.html"; contentType = "text/html"; }
             case "/practice.js" -> { filename = "practice.js"; contentType = "text/javascript"; }
+            case "/robot.svg" -> { filename = "robot.svg"; contentType = "image/svg+xml"; }
             case "/style.css" -> { filename = "style.css"; contentType = "text/css"; }
             default -> throw new MissingRecordException("Page");
         }

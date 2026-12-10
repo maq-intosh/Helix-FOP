@@ -4,6 +4,18 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Arc Learning</title>
+  <script>
+    // Restore the palette before the stylesheet paints the first frame.
+    try {
+      const {accent, display} = JSON.parse(localStorage.getItem("arc-appearance") || "{}");
+      if (["forest","ocean","plum"].includes(accent)) document.documentElement.dataset.accent=accent;
+      if (["light","dark","system"].includes(display)) {
+        document.documentElement.dataset.display=display;
+        document.documentElement.dataset.mode=display==="system" ?
+          (matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light") : display;
+      }
+    } catch { /* Browser storage can be unavailable. */ }
+  </script>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -60,9 +72,9 @@
       </div>
       <h2>Inside the workspace</h2>
       <div class="grid">
-        <article class="card"><h3>Lesson library</h3><p>Prepare PDF, Word, or text notes for your class.</p><a href="#courses">Browse courses →</a></article>
+        <article class="card"><h3>Lesson library</h3><p>Create courses and manage your learning materials.</p><a href="#courses">Browse courses →</a></article>
         <article class="card"><h3>Flashcards</h3><p>Recall the answer before turning over a card.</p><a href="#cards">Study a deck →</a></article>
-        <article class="card"><h3>Revision planner</h3><p>See how a missed topic can lead to your next practice question.</p><a href="#prediction">Revision planner →</a></article>
+        <article class="card"><h3>Revision planner</h3><p>Plan your week according to your learning goals.</p><a href="#prediction">Revision planner →</a></article>
       </div>
     </section>
 
