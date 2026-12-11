@@ -350,8 +350,23 @@ async function render() {
     title.textContent = signup ? "Create a personal account" : "Sign in";
     form(signup ? "Start learning" : "Welcome back", f => {
       if (signup) field(f,"Name","name");
-      field(f,"Email","email","email").autocomplete="email";
-      field(f,"Password","password","password").autocomplete=signup?"new-password":"current-password";
+      const email = field(f,"Email","email","email");
+      email.autocomplete = "email";
+      const password = field(f,"Password","password","password");
+      password.autocomplete = signup ? "new-password" : "current-password";
+      if (!signup) {
+        const accounts = el("div", null, "actions");
+        accounts.setAttribute("role", "group");
+        accounts.setAttribute("aria-label", "Demo accounts");
+        for (const address of ["student@demo.edu", "teacher@demo.edu"]) {
+          const demo = button(address, () => {
+            email.value = address;
+            password.value = "HelixDemo42";
+          }, accounts);
+          demo.classList.add("alt");
+        }
+        f.append(accounts);
+      }
       if (signup) field(f,"Confirm password","confirm","password").autocomplete="new-password";
     }, signup ? "Create account" : "Sign in", async data => {
       if (signup) {
