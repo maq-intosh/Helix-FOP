@@ -1,0 +1,12 @@
+**
+!backend/
+!backend/src/
+!backend/src/**
+!database/
+!database/schema-v1.sql
+!frontend/
+!frontend/**
+!lib/
+!lib/*.jar
+!Dockerfile
+!.dockerignore
